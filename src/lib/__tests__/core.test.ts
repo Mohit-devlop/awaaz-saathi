@@ -21,9 +21,13 @@ test("detectLanguage identifies Romanized Gujarati + Hindi mix", () => {
   assert.equal(res.primaryCode, "gu");
 });
 
-test("isSpeechUnclear flags empty or low-confidence noise", () => {
+test("isSpeechUnclear flags empty or extreme noise but preserves all Indian scripts", () => {
   assert.equal(isSpeechUnclear("", 0.9), true);
-  assert.equal(isSpeechUnclear("hello", 0.2), true);
+  assert.equal(isSpeechUnclear("??!!", 0.9), true);
+  assert.equal(isSpeechUnclear("hello", 0.1), true);
+  assert.equal(isSpeechUnclear("મને આવતીકાલનું હવામાન જણાવો", 0.35), false);
+  assert.equal(isSpeechUnclear("आज मौसम कैसा रहेगा", 0.4), false);
+  assert.equal(isSpeechUnclear("நாளை வானிலை எப்படி இருக்கும்", 0.5), false);
   assert.equal(isSpeechUnclear("Aaj 2500 rupaye ki sale hui", 0.92), false);
 });
 

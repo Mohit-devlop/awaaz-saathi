@@ -190,16 +190,18 @@ export function AwaazSaathiApp({
     speechRate: user?.category === "senior" ? 0.88 : 0.98,
     serverSttAvailable: health.stt.serverConfigured,
     onFinalTranscript: (transcript, confidence) => {
-      if (!transcript.trim()) {
-        // Trigger server unclear speech handler
-        sendMessageRef.current("", { isVoice: true, confidence: 0.1 });
+      const clean = transcript.trim();
+      if (!clean) {
+        setVoiceError(
+          "Awaaz clear nahi aayi — kripya phir se microphone dabakar bolein."
+        );
         return;
       }
       if (reviewBeforeSend) {
-        setTextInput(transcript);
+        setTextInput(clean);
         return;
       }
-      sendMessageRef.current(transcript, { isVoice: true, confidence });
+      sendMessageRef.current(clean, { isVoice: true, confidence });
     },
     onError: (msg) => setVoiceError(msg),
   });
@@ -266,8 +268,13 @@ export function AwaazSaathiApp({
             data.assistantMessage.content,
             data.ttsBcp47 || "hi-IN",
             () => {
-              if (user.continuousListening) {
-                voice.startListening();
+              if (
+                user.continuousListening &&
+                !data.assistantMessage?.isUnclearSpeech
+              ) {
+                setTimeout(() => {
+                  voice.startListening();
+                }, 450);
               }
             }
           );
@@ -623,7 +630,7 @@ export function AwaazSaathiApp({
                   <div className="mt-4 flex flex-wrap items-center justify-center gap-1.5">
                     {(
                       [
-                        { code: "auto", label: "Auto (Hinglish / hi-IN)" },
+                        { code: "auto", label: "Auto (Multilingual)" },
                         { code: "hi", label: "हिन्दी" },
                         { code: "gu", label: "ગુજરાતી" },
                         { code: "en", label: "English (IN)" },
@@ -631,6 +638,9 @@ export function AwaazSaathiApp({
                         { code: "ta", label: "தமிழ்" },
                         { code: "te", label: "తెలుగు" },
                         { code: "bn", label: "বাংলা" },
+                        { code: "kn", label: "ಕನ್ನಡ" },
+                        { code: "pa", label: "ਪੰਜਾਬੀ" },
+                        { code: "ml", label: "മലയാളം" },
                       ] as { code: LanguageCode; label: string }[]
                     ).map((langBtn) => {
                       const active =

@@ -20,7 +20,8 @@ interface SpeechRecognitionAlternativeLike {
 
 interface SpeechRecognitionResultLike {
   isFinal: boolean;
-  0: SpeechRecognitionAlternativeLike;
+  length: number;
+  [index: number]: SpeechRecognitionAlternativeLike;
 }
 
 interface SpeechRecognitionEventLike {
@@ -86,6 +87,8 @@ export function useVoiceEngine(options: VoiceEngineOptions) {
   const discardOnEndRef = useRef<boolean>(false);
   const silenceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const retriedWithoutStreamRef = useRef<boolean>(false);
+  const autoLangFallbackTriedRef = useRef<boolean>(false);
+  const micHadSignalRef = useRef<boolean>(false);
 
   const optionsRef = useRef(options);
   optionsRef.current = options;
@@ -179,10 +182,11 @@ export function useVoiceEngine(options: VoiceEngineOptions) {
       for (let i = 0; i < 28; i++) {
         const val = dataArray[i % dataArray.length] ?? 0;
         if (val > peak) peak = val;
-        const normalized = Math.max(0.1, Math.min(1, val / 170));
+        const normalized = Math.max(0.1, Math.min(1, val / 160));
         bars.push(normalized);
       }
-      if (peak > 14) {
+      if (peak > 12) {
+        micHadSignalRef.current = true;
         setMicSignalActive(true);
       }
       setWaveformLevels(bars);
@@ -223,14 +227,12 @@ export function useVoiceEngine(options: VoiceEngineOptions) {
 
   const stopListening = useCallback(() => {
     clearSilenceTimer();
-    // Keep discardOnEndRef = false so whatever interim/final text was spoken gets submitted!
     discardOnEndRef.current = false;
 
     if (recognitionRef.current) {
       try {
         recognitionRef.current.stop();
       } catch {
-        // If already stopped, submit buffered text manually
         const buffered = (
           finalBufferRef.current.trim() || interimBufferRef.current.trim()
         ).trim();
@@ -254,6 +256,7 @@ export function useVoiceEngine(options: VoiceEngineOptions) {
 
   const startRecognitionSession = useCallback(
     (langBcp47: string, stream: MediaStream | null) => {
+      setActiveSpeechLang(langBcp47);
       const SpeechRec =
         window.SpeechRecognition || window.webkitSpeechRecognition;
 
@@ -287,12 +290,11 @@ export function useVoiceEngine(options: VoiceEngineOptions) {
         stopAudioVisuals();
         setPhase("idle");
         optionsRef.current.onError?.(
-          "Your current browser does not support Web Speech Recognition. Please open http://localhost:3005 in Google Chrome or Microsoft Edge (or configure GEMINI_API_KEY / OPENAI_API_KEY in .env.local for server audio transcription)."
+          "This browser does not support Web Speech Recognition. Open http://localhost:3005 in Google Chrome or Microsoft Edge, or add GEMINI_API_KEY / OPENAI_API_KEY in .env.local for server-side audio transcription."
         );
         return;
       }
 
-      // Optionally record backup audio in parallel if server STT is configured
       if (
         stream &&
         optionsRef.current.serverSttAvailable &&
@@ -316,7 +318,7 @@ export function useVoiceEngine(options: VoiceEngineOptions) {
       recognition.lang = langBcp47;
       recognition.interimResults = true;
       recognition.continuous = true;
-      recognition.maxAlternatives = 1;
+      recognition.maxAlternatives = 3;
 
       recognition.onstart = () => {
         setPhase("listening");
@@ -327,17 +329,26 @@ export function useVoiceEngine(options: VoiceEngineOptions) {
         let finalChunk = "";
         for (let i = event.resultIndex; i < event.results.length; i++) {
           const res = event.results[i];
-          const alt = res[0];
-          if (!alt) continue;
+          // Pick first non-empty alternative
+          let chosen: SpeechRecognitionAlternativeLike | undefined;
+          for (let a = 0; a < (res.length || 1); a++) {
+            if (res[a]?.transcript?.trim()) {
+              chosen = res[a];
+              break;
+            }
+          }
+          if (!chosen) continue;
+
           if (res.isFinal) {
-            finalChunk += alt.transcript + " ";
-            if (typeof alt.confidence === "number" && alt.confidence > 0) {
-              confidenceRef.current = alt.confidence;
+            finalChunk += chosen.transcript + " ";
+            if (typeof chosen.confidence === "number" && chosen.confidence > 0) {
+              confidenceRef.current = chosen.confidence;
             }
           } else {
-            interim += alt.transcript;
+            interim += chosen.transcript;
           }
         }
+
         if (finalChunk) {
           finalBufferRef.current = (
             finalBufferRef.current +
@@ -352,7 +363,7 @@ export function useVoiceEngine(options: VoiceEngineOptions) {
         ).trim();
         setInterimTranscript(interimBufferRef.current);
 
-        // Auto-stop ~2.2 seconds after the user finishes speaking
+        // Auto-stop ~2.0 seconds after user finishes speaking
         clearSilenceTimer();
         if (interimBufferRef.current) {
           silenceTimerRef.current = setTimeout(() => {
@@ -361,14 +372,14 @@ export function useVoiceEngine(options: VoiceEngineOptions) {
             } catch {
               // ignore
             }
-          }, 2200);
+          }, 2000);
         }
       };
 
       recognition.onerror = async (event: SpeechRecognitionErrorEventLike) => {
         clearSilenceTimer();
 
-        // Windows mic lock fix: if getUserMedia clashed with SpeechRecognition, release stream and retry solo
+        // Windows exclusive mic driver fix: release getUserMedia stream and retry solo
         if (
           event.error === "audio-capture" &&
           stream &&
@@ -380,11 +391,26 @@ export function useVoiceEngine(options: VoiceEngineOptions) {
           return;
         }
 
+        // In Auto mode, if hi-IN fails with language-not-supported, fall back seamlessly to en-IN
+        if (
+          event.error === "language-not-supported" &&
+          optionsRef.current.language === "auto" &&
+          !autoLangFallbackTriedRef.current
+        ) {
+          autoLangFallbackTriedRef.current = true;
+          startRecognitionSession("en-IN", stream);
+          return;
+        }
+
         if (
           mediaRecorderRef.current &&
           mediaRecorderRef.current.state === "recording"
         ) {
-          mediaRecorderRef.current.stop();
+          try {
+            mediaRecorderRef.current.stop();
+          } catch {
+            // ignore
+          }
         }
 
         stopAudioVisuals();
@@ -394,40 +420,44 @@ export function useVoiceEngine(options: VoiceEngineOptions) {
           setPermission("denied");
           setPhase("idle");
           optionsRef.current.onError?.(
-            "Microphone or speech service permission was blocked by this browser. If you are using an embedded preview or Brave, open http://localhost:3005 in Google Chrome or Microsoft Edge."
+            "Microphone or speech service permission was blocked. Please open http://localhost:3005 in Google Chrome or Edge and allow microphone access."
           );
         } else if (event.error === "network") {
           discardOnEndRef.current = true;
-          // Try server STT fallback if available
           const usedServer = await uploadRecordedAudioToServerSTT(langBcp47);
           if (!usedServer) {
             setPhase("idle");
             optionsRef.current.onError?.(
-              "Browser Web Speech service could not reach the speech recognition server ('network' error). Use Google Chrome with internet access on http://localhost:3005, or add GEMINI_API_KEY / OPENAI_API_KEY in .env.local for direct server-side multilingual speech recognition."
+              "Browser speech-to-text could not reach Google's speech endpoint ('network' error). Open http://localhost:3005 in Google Chrome with internet access, OR add GEMINI_API_KEY / OPENAI_API_KEY to .env.local for direct multilingual server transcription."
             );
           }
         } else if (event.error === "no-speech") {
-          // Only report no-speech if nothing was captured yet
           const captured = (
             finalBufferRef.current.trim() || interimBufferRef.current.trim()
           ).trim();
           if (!captured) {
-            discardOnEndRef.current = true;
-            setPhase("idle");
-            optionsRef.current.onError?.(
-              "No speech was detected. Please check your microphone input in Windows Settings, speak clearly near the mic, or select your exact spoken language pill above."
-            );
+            // In Auto mode, if hi-IN heard silence even though mic detected sound, try server STT if available
+            const usedServer = await uploadRecordedAudioToServerSTT(langBcp47);
+            if (!usedServer) {
+              discardOnEndRef.current = true;
+              setPhase("idle");
+              optionsRef.current.onError?.(
+                micHadSignalRef.current
+                  ? "Your microphone heard audio, but browser Speech-to-Text returned empty text. Try tapping your exact spoken language pill above (e.g. ગુજરાતી, हिन्दी, English) and speak clearly."
+                  : "No microphone audio detected. Check your Windows microphone input device / mute switch and try again."
+              );
+            }
           }
         } else if (event.error !== "aborted") {
           discardOnEndRef.current = true;
           setPhase("idle");
           optionsRef.current.onError?.(
-            `Speech recognition error (${event.error}). Try selecting your spoken language (e.g. Hindi or Gujarati) or type your message below.`
+            `Speech recognition error (${event.error}). Try selecting your spoken language pill above or typing below.`
           );
         }
       };
 
-      recognition.onend = () => {
+      recognition.onend = async () => {
         clearSilenceTimer();
         if (
           mediaRecorderRef.current &&
@@ -448,8 +478,18 @@ export function useVoiceEngine(options: VoiceEngineOptions) {
         setInterimTranscript("");
         setPhase("idle");
 
-        if (!discardOnEndRef.current && text) {
-          optionsRef.current.onFinalTranscript(text, confidenceRef.current);
+        if (!discardOnEndRef.current) {
+          if (text) {
+            optionsRef.current.onFinalTranscript(text, confidenceRef.current);
+          } else if (micHadSignalRef.current) {
+            // Browser returned empty despite mic signal -> try server STT if available, else show clear message (never spam chat!)
+            const usedServer = await uploadRecordedAudioToServerSTT(langBcp47);
+            if (!usedServer) {
+              optionsRef.current.onError?.(
+                "Awaaz sunai di par speech-to-text convert nahi ho paya. Upar apni exact language (e.g. हिन्दी / ગુજરાતી / English) chunein ya Chrome browser mein try karein."
+              );
+            }
+          }
         }
         discardOnEndRef.current = false;
       };
@@ -476,6 +516,8 @@ export function useVoiceEngine(options: VoiceEngineOptions) {
 
     discardOnEndRef.current = false;
     retriedWithoutStreamRef.current = false;
+    autoLangFallbackTriedRef.current = false;
+    micHadSignalRef.current = false;
     finalBufferRef.current = "";
     interimBufferRef.current = "";
     confidenceRef.current = 0.88;
@@ -495,7 +537,6 @@ export function useVoiceEngine(options: VoiceEngineOptions) {
     }
 
     const langOpt = getLanguageOption(optionsRef.current.language);
-    setActiveSpeechLang(langOpt.bcp47);
     startRecognitionSession(langOpt.bcp47, stream);
   }, [phase, startRecognitionSession, startWaveformAnalyser, stopListening]);
 

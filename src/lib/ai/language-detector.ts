@@ -173,17 +173,22 @@ export function detectLanguage(text: string, hint: LanguageCode = "auto"): Langu
 }
 
 /**
- * Checks whether voice input is too noisy, empty, or low-confidence.
+ * Checks whether voice input is too noisy, empty, or garbled.
+ * Note: Web Speech API often reports 0.25-0.45 confidence on Indian regional languages
+ * even when the transcript is accurate, so valid multi-character transcripts are preserved
+ * unless confidence is extremely low (< 0.15).
  */
 export function isSpeechUnclear(transcript: string, confidence?: number): boolean {
   const trimmed = transcript.trim();
   if (!trimmed || trimmed.length < 2) return true;
-  if (typeof confidence === "number" && confidence > 0 && confidence < 0.42) {
-    return true;
-  }
-  // Single filler characters or repeated noise tokens
-  if (/^[\W_]+$/.test(trimmed)) return true;
+  // Reject strings with no letters or numbers in any Unicode script
+  if (!/[\p{L}\p{N}]/u.test(trimmed)) return true;
+
   const words = trimmed.split(/\s+/).filter(Boolean);
   if (words.length === 1 && words[0].length <= 1) return true;
+
+  if (typeof confidence === "number" && confidence > 0 && confidence < 0.15) {
+    return true;
+  }
   return false;
 }

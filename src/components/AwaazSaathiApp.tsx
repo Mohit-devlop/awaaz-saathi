@@ -102,6 +102,8 @@ export function AwaazSaathiApp({
     message?: string;
     errorCode?: string | null;
   }>({ checked: false, verified: false });
+  const [backupModelNotice, setBackupModelNotice] = useState<string | null>(null);
+  const isSendingRef = useRef(false);
 
   const chatEndRef = useRef<HTMLDivElement | null>(null);
 
@@ -160,35 +162,38 @@ export function AwaazSaathiApp({
       if (healthRes.ok) {
         const hData = (await healthRes.json()) as ProviderHealth;
         setHealth(hData);
-        if (hData.llm.configured && hData.llm.provider === "gemini") {
-          const vRes = await fetch("/api/ai/gemini?verify=true");
-          const vData = (await vRes.json()) as {
-            verified?: boolean;
-            model?: string;
-            message?: string;
-            errorCode?: string | null;
-          };
-          setAiVerify({
-            checked: true,
-            verified: Boolean(vData.verified),
-            model: vData.model,
-            message: vData.message,
-            errorCode: vData.errorCode ?? null,
-          });
-        } else if (hData.llm.configured) {
-          setAiVerify({
-            checked: true,
-            verified: true,
-            model: hData.llm.model ?? undefined,
-          });
-        } else {
-          setAiVerify({ checked: true, verified: false, errorCode: "MISSING_KEY" });
+        if (!aiVerify.checked) {
+          if (hData.llm.configured && hData.llm.provider === "gemini") {
+            const vRes = await fetch("/api/ai/gemini?verify=true");
+            const vData = (await vRes.json()) as {
+              verified?: boolean;
+              activeModel?: string;
+              model?: string;
+              message?: string;
+              errorCode?: string | null;
+            };
+            setAiVerify({
+              checked: true,
+              verified: Boolean(vData.verified),
+              model: vData.activeModel || vData.model,
+              message: vData.message,
+              errorCode: vData.errorCode ?? null,
+            });
+          } else if (hData.llm.configured) {
+            setAiVerify({
+              checked: true,
+              verified: true,
+              model: hData.llm.model ?? undefined,
+            });
+          } else {
+            setAiVerify({ checked: true, verified: false, errorCode: "MISSING_KEY" });
+          }
         }
       }
     } catch {
       // Offline or transient error handled gracefully
     }
-  }, [user]);
+  }, [aiVerify.checked, user]);
 
   useEffect(() => {
     if (user) {
@@ -243,11 +248,13 @@ export function AwaazSaathiApp({
       rawText: string,
       opts?: { isVoice?: boolean; confidence?: number }
     ) => {
-      if (!user) return;
+      if (!user || isSendingRef.current) return;
       const trimmed = rawText.trim();
       if (!trimmed && !opts?.isVoice) return;
 
+      isSendingRef.current = true;
       setVoiceError(null);
+      setBackupModelNotice(null);
       setActiveModule("assistant");
       voice.setPhase("processing");
 
@@ -271,6 +278,7 @@ export function AwaazSaathiApp({
           assistantMessage?: ChatMessage;
           liveWeather?: WeatherResult | null;
           ttsBcp47?: string;
+          backupModelNotice?: string | null;
           errorCode?: string;
           error?: string;
         };
@@ -279,6 +287,10 @@ export function AwaazSaathiApp({
           setVoiceError(data.error || "Could not get AI response.");
           voice.setPhase("idle");
           return;
+        }
+
+        if (data.backupModelNotice) {
+          setBackupModelNotice(data.backupModelNotice);
         }
 
         if (data.error && data.errorCode && data.errorCode !== "MISSING_KEY") {
@@ -321,6 +333,8 @@ export function AwaazSaathiApp({
       } catch {
         setVoiceError("Network error while contacting Awaaz Saathi.");
         voice.setPhase("idle");
+      } finally {
+        isSendingRef.current = false;
       }
     },
     [activeConversationId, activeModule, refreshData, user, voice]
@@ -968,6 +982,16 @@ export function AwaazSaathiApp({
                                   <Volume2 className="h-3.5 w-3.5" /> Listen
                                 </button>
                               )}
+                              {!isUser &&
+                                msg.content.includes("continue with Demo Mode") && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setActiveModule("demo")}
+                                    className="inline-flex items-center gap-1 rounded-lg bg-amber-500/20 px-2.5 py-1 text-[11px] font-bold text-amber-800 hover:bg-amber-500/30 dark:text-amber-200"
+                                  >
+                                    <PlayCircle className="h-3.5 w-3.5" /> Continue with Demo Mode
+                                  </button>
+                                )}
                             </div>
 
                             {!isUser && msg.pendingAction && (
@@ -996,8 +1020,22 @@ export function AwaazSaathiApp({
                       );
                     })
                   )}
+                  {voice.phase === "processing" && (
+                    <div className="flex items-start">
+                      <div className="flex items-center gap-2.5 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs font-medium text-slate-600 dark:border-white/10 dark:bg-[#081226] dark:text-slate-300">
+                        <span className="h-2.5 w-2.5 rounded-full bg-orange-500 animate-ping" />
+                        <span>Awaaz Saathi is thinking...</span>
+                      </div>
+                    </div>
+                  )}
                   <div ref={chatEndRef} />
                 </div>
+
+                {backupModelNotice && (
+                  <div className="mt-3 rounded-xl border border-sky-200 bg-sky-50/70 px-3.5 py-2 text-[11px] font-medium text-sky-900 dark:border-sky-500/25 dark:bg-sky-500/10 dark:text-sky-200">
+                    {backupModelNotice}
+                  </div>
+                )}
 
                 {/* Live Weather Mini-Card when triggered in chat */}
                 {latestWeather && (

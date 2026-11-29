@@ -16,14 +16,16 @@ const ALLOWED_LANGUAGES = new Set(SUPPORTED_LANGUAGES.map((l) => l.code));
 export async function GET(req: NextRequest) {
   const status = getGeminiStatus();
   const verify = req.nextUrl.searchParams.get("verify") === "true";
+  const force = req.nextUrl.searchParams.get("force") === "true";
 
   if (verify) {
-    const check = await verifyGeminiConnection();
+    const check = await verifyGeminiConnection(force);
     return NextResponse.json(
       {
         provider: "google-genai-sdk",
         ...status,
         verified: check.ok,
+        activeModel: check.model,
         errorCode: check.errorCode ?? null,
         message: check.message,
       },
@@ -100,6 +102,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       provider: result.providerName,
       model: result.modelName,
+      primaryModel: result.primaryModel,
+      usedBackupModel: Boolean(result.usedBackupModel),
       reply: result.reply,
       detectedLanguage: result.detectedLanguage,
       ttsBcp47: result.ttsBcp47,
@@ -112,6 +116,7 @@ export async function POST(req: NextRequest) {
       {
         errorCode: classified.code,
         error: classified.userFriendlyMessage,
+        retryAfterSeconds: classified.retryAfterSeconds ?? null,
       },
       { status: classified.statusCode }
     );

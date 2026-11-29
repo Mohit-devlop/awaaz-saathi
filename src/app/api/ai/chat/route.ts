@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
+  BUSY_FALLBACK_MESSAGE,
   classifyGeminiError,
   GeminiServiceError,
   getGeminiStatus,
@@ -20,6 +21,9 @@ import { fetchLiveIndianWeather } from "@/lib/services/weather";
 import { LanguageCode, ModuleId, WeatherResult } from "@/types";
 
 const ALLOWED_LANGUAGES = new Set(SUPPORTED_LANGUAGES.map((l) => l.code));
+
+// Prevent rapid duplicate requests for the same user + text within 2.5s
+const recentRequestFingerprints = new Map<string, number>();
 
 const WEATHER_KEYWORDS =
   /(weather|mausam|havaman|rain|barish|paus|temperature|forecast|હવામાન|વરસાદ|मौसम|बारिश|வானிலை|వాతావరణం|আবহাওয়া)/i;
@@ -73,6 +77,28 @@ export async function POST(req: NextRequest) {
         },
         { status: 400 }
       );
+    }
+
+    // Duplicate submission guard (only for identical non-empty messages within 2.5s)
+    if (text) {
+      const fingerprint = `${user.id}:${text.toLowerCase()}`;
+      const now = Date.now();
+      const prevTime = recentRequestFingerprints.get(fingerprint);
+      if (prevTime && now - prevTime < 2500) {
+        return NextResponse.json(
+          {
+            errorCode: "DUPLICATE_REQUEST",
+            error: "Your previous request is already being processed. Please wait a moment.",
+          },
+          { status: 429 }
+        );
+      }
+      recentRequestFingerprints.set(fingerprint, now);
+      if (recentRequestFingerprints.size > 200) {
+        for (const [k, ts] of recentRequestFingerprints) {
+          if (now - ts > 10000) recentRequestFingerprints.delete(k);
+        }
+      }
     }
 
     // Ensure or create conversation
@@ -130,7 +156,6 @@ export async function POST(req: NextRequest) {
 
     const detection = detectLanguage(text, langHint);
 
-    // Save user message first
     const userMsg = dbRepo.addMessage({
       conversationId,
       role: "user",
@@ -156,7 +181,7 @@ export async function POST(req: NextRequest) {
 
     if (!llmCfg.configured) {
       const keyNote = geminiStatus.isPlaceholder
-        ? "GEMINI_API_KEY in .env.local still contains the placeholder (`your_actual_gemini_api_key_here`). Replace it with your genuine Google Gemini API key and restart the server."
+        ? "GEMINI_API_KEY in .env.local still contains the placeholder. Replace it with your genuine Google Gemini API key and restart the server."
         : "No conversational LLM API key is currently configured on the server. Add GEMINI_API_KEY to .env.local and restart the server.";
 
       const honestMessage = liveWeather
@@ -220,7 +245,12 @@ export async function POST(req: NextRequest) {
         provider: {
           name: aiResult.providerName,
           model: aiResult.modelName,
+          primaryModel: aiResult.primaryModel,
+          usedBackupModel: Boolean(aiResult.usedBackupModel),
         },
+        backupModelNotice: aiResult.usedBackupModel
+          ? `Primary model (${aiResult.primaryModel}) was busy; answered using verified backup model (${aiResult.modelName}).`
+          : null,
         setupRequired: false,
       });
     } catch (aiErr) {
@@ -229,9 +259,19 @@ export async function POST(req: NextRequest) {
           ? aiErr
           : classifyGeminiError(aiErr);
 
-      const errorReply = liveWeather
-        ? `Live Open-Meteo weather for ${liveWeather.locationName}: ${liveWeather.current.temperature}°C (${liveWeather.current.condition}).\n\nNote: ${classified.userFriendlyMessage}`
+      const isTemporaryBusy =
+        classified.code === "MODEL_UNAVAILABLE" ||
+        classified.code === "TIMEOUT" ||
+        classified.code === "NETWORK_ERROR" ||
+        classified.code === "QUOTA_EXCEEDED";
+
+      const baseMsg = isTemporaryBusy
+        ? BUSY_FALLBACK_MESSAGE
         : classified.userFriendlyMessage;
+
+      const errorReply = liveWeather
+        ? `Live Open-Meteo weather for ${liveWeather.locationName}: ${liveWeather.current.temperature}°C (${liveWeather.current.condition}).\n\n${baseMsg}`
+        : baseMsg;
 
       const assistantMsg = dbRepo.addMessage({
         conversationId,
@@ -251,8 +291,12 @@ export async function POST(req: NextRequest) {
           ttsBcp47: detection.ttsBcp47,
           errorCode: classified.code,
           error: classified.userFriendlyMessage,
+          busyFallback: isTemporaryBusy,
+          retryAfterSeconds: classified.retryAfterSeconds ?? null,
           setupRequired:
-            classified.code === "MISSING_KEY" || classified.code === "INVALID_KEY",
+            classified.code === "MISSING_KEY" ||
+            classified.code === "INVALID_KEY" ||
+            classified.code === "PERMISSION_DENIED",
         },
         { status: 200 }
       );

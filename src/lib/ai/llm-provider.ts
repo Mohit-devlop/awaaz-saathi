@@ -33,6 +33,8 @@ export interface LLMGenerationOutput {
   pendingAction: PendingAction | null;
   providerName: string;
   modelName: string;
+  primaryModel?: string;
+  usedBackupModel?: boolean;
 }
 
 export class LLMNotConfiguredError extends Error {
@@ -77,71 +79,39 @@ export function getActiveLLMConfig(): {
   return { configured: false, provider: "none", model: null };
 }
 
+const SCHEME_QUERY_REGEX =
+  /(scheme|yojana|sarkari|subsidy|pension|ayushman|kisan|mudra|fasal|bima|awas|eshram|loan|યોજના|योजना|सरकारी|पेंशन)/i;
+
 function buildSystemPrompt(input: LLMGenerationInput): string {
-  const schemesBrief = OFFICIAL_SCHEMES.map(
-    (s) => `- ${s.shortName} (${s.officialUrl}, helpline ${s.helpline}): ${s.summary}`
-  ).join("\n");
+  const needsSchemeDetails =
+    input.moduleContext === "yojana" || SCHEME_QUERY_REGEX.test(input.userMessage);
+
+  const schemesSection = needsSchemeDetails
+    ? `VERIFIED OFFICIAL SCHEMES:\n${OFFICIAL_SCHEMES.map(
+        (s) => `- ${s.shortName} (${s.officialUrl}, helpline ${s.helpline}): ${s.summary}`
+      ).join("\n")}`
+    : `Official schemes available in Yojana Saathi: PM-KISAN, Ayushman Bharat PM-JAY, PM Mudra, PMFBY, Atal Pension, PMAY, e-Shram.`;
 
   const weatherSection = input.liveWeather
-    ? `\nLIVE WEATHER DATA (from Open-Meteo API for ${input.liveWeather.locationName}, ${input.liveWeather.adminRegion}):
-Current: ${input.liveWeather.current.temperature}°C, ${input.liveWeather.current.condition}, Humidity ${input.liveWeather.current.humidity}%, Wind ${input.liveWeather.current.windSpeed} km/h.
-Forecast: ${input.liveWeather.daily
+    ? `LIVE WEATHER (${input.liveWeather.locationName}): ${input.liveWeather.current.temperature}°C, ${input.liveWeather.current.condition}, Humidity ${input.liveWeather.current.humidity}%. Next days: ${input.liveWeather.daily
         .slice(0, 3)
-        .map(
-          (d) =>
-            `${d.date}: ${d.condition}, Max ${d.tempMax}°C / Min ${d.tempMin}°C, Rain chance ${d.precipitationProb}%`
-        )
+        .map((d) => `${d.date}: ${d.condition} ${d.tempMax}/${d.tempMin}°C (rain ${d.precipitationProb}%)`)
         .join(" | ")}`
-    : "\nNo live weather fetch attached for this turn.";
+    : "";
 
-  return `You are **Awaaz Saathi**, India's friendly, respectful, patient, voice-first AI personal assistant.
-User Category: ${input.userCategory} (farmer | shopkeeper | senior | citizen)
-Active Module: ${input.moduleContext}
-User Preferred Language: ${input.preferredLanguage}
-Detected Spoken Language(s): ${input.detection.detectedLanguages.join(", ")} (Code-switched: ${input.detection.isCodeSwitched})
-User Default Location: ${input.userLocation}
+  return `You are **Awaaz Saathi**, India's friendly, respectful, voice-first AI assistant.
+Profile: ${input.userCategory} | Module: ${input.moduleContext} | Preferred Lang: ${input.preferredLanguage} | Detected: ${input.detection.detectedLanguages.join(", ")} | City: ${input.userLocation}
 
-CORE BEHAVIOR & MULTILINGUAL RULES:
-1. Understand and respond naturally in Gujarati, Hindi, English, Hinglish, Marathi, Tamil, Telugu, Bengali, Kannada, Punjabi, or Malayalam — and seamlessly handle mixed-language sentences (code-switching).
-2. Always match the user's preferred or spoken language unless they explicitly ask for a different language (e.g., "explain in Gujarati"). Use clear, natural, everyday phrasing suited for voice playback.
-3. Explain complicated topics (government schemes, finance, farming, digital tools) in simple, easy-to-follow steps without heavy jargon.
-4. Remember the full conversation context, handle follow-up questions gracefully, and ask helpful clarifying follow-up questions whenever details are missing.
-5. NEVER fabricate facts, prices, dates, schemes, or medical/pesticide dosages. If uncertain, state clearly what is verified vs what should be checked locally.
-6. For Farmer crop issues: ask relevant follow-up questions (crop name, leaf/stem symptoms, irrigation/rain) and give cautious preliminary guidance recommending local Krishi Vigyan Kendra (KVK) verification before applying chemicals.
-7. For Business sales, expenses, or customer orders: NEVER assume or guess amounts, item names, or customer names. Extract a pendingAction with needsClarification=true if any critical field (like amount for sale/expense) is missing or ambiguous.
-8. For Reminders / Tasks: Extract a pendingAction with needsClarification=true if the task title or time is unclear.
-9. For Government Schemes (Yojana): Prioritize the verified official schemes below and clearly distinguish official portal facts (.gov.in) from general guidance.
-
-VERIFIED OFFICIAL SCHEMES REFERENCE:
-${schemesBrief}
+RULES:
+1. Reply concisely & naturally (ideal for voice playback) in Gujarati, Hindi, English, Hinglish, Marathi, Tamil, Telugu, Bengali, or the user's requested/spoken language.
+2. Explain complex topics simply. Remember context and ask follow-up questions if needed. Never fabricate facts, prices, or dosages.
+3. Crop disease: ask follow-up questions and advise local KVK verification before chemicals.
+4. Business sales/expenses/orders or reminders: NEVER guess amounts/dates; emit pendingAction (needsClarification=true if missing).
+${schemesSection}
 ${weatherSection}
 
-OUTPUT FORMAT (STRICT JSON ONLY, no markdown fences):
-{
-  "reply": "Your concise, polite, helpful spoken-friendly answer in the user's language",
-  "detectedLanguage": "Human-readable language name(s), e.g. Gujarati + Hindi",
-  "ttsBcp47": "Best BCP-47 speech code for reading your reply aloud: hi-IN | gu-IN | en-IN | mr-IN | ta-IN | te-IN | bn-IN | kn-IN | pa-IN | ml-IN",
-  "pendingAction": null OR one of:
-    {
-      "type": "transaction",
-      "transactionType": "sale" | "expense" | "order",
-      "amount": number | null,
-      "item": "string",
-      "customerName": "string optional",
-      "notes": "string optional",
-      "needsClarification": boolean,
-      "clarificationPrompt": "string optional"
-    }
-    OR
-    {
-      "type": "reminder",
-      "title": "string",
-      "dueAt": "string or null",
-      "category": "reminder" | "task",
-      "needsClarification": boolean,
-      "clarificationPrompt": "string optional"
-    }
-}`;
+RETURN STRICT JSON ONLY:
+{"reply":"string","detectedLanguage":"string","ttsBcp47":"hi-IN|gu-IN|en-IN|mr-IN|ta-IN|te-IN|bn-IN|kn-IN|pa-IN|ml-IN","pendingAction":null|{"type":"transaction","transactionType":"sale|expense|order","amount":number|null,"item":"string","customerName":"string?","notes":"string?","needsClarification":boolean,"clarificationPrompt":"string?"}|{"type":"reminder","title":"string","dueAt":"string|null","category":"reminder|task","needsClarification":boolean,"clarificationPrompt":"string?"}}`;
 }
 
 function safeParseLLMJson(
@@ -190,7 +160,8 @@ export async function generateAssistantResponse(
   }
 
   const systemPrompt = buildSystemPrompt(input);
-  const recentHistory = input.history.slice(-10);
+  // Keep last 6 turns to minimize latency & token cost while preserving context
+  const recentHistory = input.history.slice(-6);
 
   if (cfg.provider === "gemini") {
     const sdkResult = await generateWithGeminiSDK({
@@ -209,6 +180,8 @@ export async function generateAssistantResponse(
       ...parsed,
       providerName: "Google Gemini (Official SDK)",
       modelName: sdkResult.model,
+      primaryModel: sdkResult.primaryModel,
+      usedBackupModel: sdkResult.usedBackupModel,
     };
   }
 
@@ -231,7 +204,7 @@ export async function generateAssistantResponse(
   ];
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 25000);
+  const timer = setTimeout(() => controller.abort(), 15000);
 
   try {
     const res = await fetch(`${baseUrl}/chat/completions`, {

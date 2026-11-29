@@ -193,7 +193,7 @@ export interface ProviderHealth {
   stt: {
     browserSupportedNote: string;
     serverConfigured: boolean;
-    serverProvider: "openai-whisper" | "none";
+    serverProvider: "openai-whisper" | "gemini-audio" | "none";
   };
   tts: {
     browserSupportedNote: string;

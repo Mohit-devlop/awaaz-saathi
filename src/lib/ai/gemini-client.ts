@@ -1,6 +1,11 @@
-import { GoogleGenAI } from "@google/genai";
+import { GoogleGenAI, ThinkingLevel } from "@google/genai";
 
-export const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
+export const DEFAULT_GEMINI_MODEL = "gemini-3.1-flash-lite";
+const FALLBACK_GEMINI_MODELS = [
+  "gemini-3.1-flash-lite",
+  "gemini-3.5-flash",
+  "gemini-3.8-flash",
+];
 
 const PLACEHOLDER_PATTERNS = [
   "your_actual_gemini_api_key_here",
@@ -18,6 +23,7 @@ export type GeminiErrorCode =
   | "QUOTA_EXCEEDED"
   | "NETWORK_ERROR"
   | "TIMEOUT"
+  | "MODEL_UNAVAILABLE"
   | "UNSUPPORTED_LANGUAGE"
   | "EMPTY_MESSAGE"
   | "UNKNOWN";
@@ -72,6 +78,7 @@ export function getGeminiStatus(): {
 export function redactSecrets(input: string): string {
   return input
     .replace(/AIza[0-9A-Za-z\-_]{20,}/g, "[REDACTED_API_KEY]")
+    .replace(/AQ\.[0-9A-Za-z\-_]{15,}/g, "[REDACTED_API_KEY]")
     .replace(/([?&]key=)[^&\s]+/gi, "$1[REDACTED]");
 }
 
@@ -123,6 +130,21 @@ export function classifyGeminiError(err: unknown): GeminiServiceError {
   }
 
   if (
+    lower.includes("503") ||
+    lower.includes("unavailable") ||
+    lower.includes("high demand") ||
+    lower.includes("404") ||
+    lower.includes("not_found")
+  ) {
+    return new GeminiServiceError(
+      "MODEL_UNAVAILABLE",
+      503,
+      "Gemini model is temporarily experiencing high demand or unavailable. Please try again in a few seconds.",
+      rawMsg
+    );
+  }
+
+  if (
     lower.includes("enotfound") ||
     lower.includes("econnrefused") ||
     lower.includes("etimedout") ||
@@ -145,7 +167,7 @@ export function classifyGeminiError(err: unknown): GeminiServiceError {
   );
 }
 
-function getClient(): { ai: GoogleGenAI; model: string } {
+function getClient(): { ai: GoogleGenAI; models: string[] } {
   const status = getGeminiStatus();
   if (!status.configured) {
     throw new GeminiServiceError(
@@ -158,7 +180,23 @@ function getClient(): { ai: GoogleGenAI; model: string } {
   }
 
   const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY!.trim() });
-  return { ai, model: status.model };
+  const models = Array.from(new Set([status.model, ...FALLBACK_GEMINI_MODELS]));
+  return { ai, models };
+}
+
+function isRetryableModelError(err: unknown): boolean {
+  if (err instanceof Error && err.name === "AbortError") return true;
+  const msg = String(err instanceof Error ? err.message : err).toLowerCase();
+  const status = (err as { status?: number })?.status;
+  return (
+    status === 404 ||
+    status === 503 ||
+    msg.includes("404") ||
+    msg.includes("not_found") ||
+    msg.includes("503") ||
+    msg.includes("unavailable") ||
+    msg.includes("high demand")
+  );
 }
 
 export async function generateWithGeminiSDK(params: {
@@ -168,53 +206,67 @@ export async function generateWithGeminiSDK(params: {
   responseMimeType?: string;
   timeoutMs?: number;
 }): Promise<{ text: string; model: string }> {
-  const { ai, model } = getClient();
+  const { ai, models } = getClient();
 
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), params.timeoutMs ?? 25000);
+  const contents = [
+    ...params.history
+      .filter((m) => m.role === "user" || m.role === "assistant")
+      .map((m) => ({
+        role: m.role === "assistant" ? ("model" as const) : ("user" as const),
+        parts: [{ text: m.content }],
+      })),
+    {
+      role: "user" as const,
+      parts: [{ text: params.userMessage }],
+    },
+  ];
 
-  try {
-    const contents = [
-      ...params.history
-        .filter((m) => m.role === "user" || m.role === "assistant")
-        .map((m) => ({
-          role: m.role === "assistant" ? ("model" as const) : ("user" as const),
-          parts: [{ text: m.content }],
-        })),
-      {
-        role: "user" as const,
-        parts: [{ text: params.userMessage }],
-      },
-    ];
+  let lastErr: unknown;
+  for (const model of models) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), params.timeoutMs ?? 14000);
 
-    const response = await ai.models.generateContent({
-      model,
-      contents,
-      config: {
-        systemInstruction: params.systemPrompt,
-        temperature: 0.4,
-        ...(params.responseMimeType
-          ? { responseMimeType: params.responseMimeType }
-          : {}),
-        abortSignal: controller.signal,
-      },
-    });
+    try {
+      const thinkingLevel =
+        model.includes("3.8") || model.includes("pro")
+          ? ThinkingLevel.LOW
+          : ThinkingLevel.MINIMAL;
 
-    const text = response.text?.trim() || "";
-    if (!text) {
-      throw new GeminiServiceError(
-        "UNKNOWN",
-        502,
-        "Gemini returned an empty response. Please try asking again."
-      );
+      const response = await ai.models.generateContent({
+        model,
+        contents,
+        config: {
+          systemInstruction: params.systemPrompt,
+          temperature: 0.4,
+          thinkingConfig: { thinkingLevel },
+          ...(params.responseMimeType
+            ? { responseMimeType: params.responseMimeType }
+            : {}),
+          abortSignal: controller.signal,
+        },
+      });
+
+      const text = response.text?.trim() || "";
+      if (!text) {
+        throw new GeminiServiceError(
+          "UNKNOWN",
+          502,
+          "Gemini returned an empty response. Please try asking again."
+        );
+      }
+
+      return { text, model };
+    } catch (err) {
+      lastErr = err;
+      if (!isRetryableModelError(err)) {
+        throw classifyGeminiError(err);
+      }
+    } finally {
+      clearTimeout(timeout);
     }
-
-    return { text, model };
-  } catch (err) {
-    throw classifyGeminiError(err);
-  } finally {
-    clearTimeout(timeout);
   }
+
+  throw classifyGeminiError(lastErr);
 }
 
 export async function transcribeAudioWithGeminiSDK(params: {
@@ -222,47 +274,55 @@ export async function transcribeAudioWithGeminiSDK(params: {
   mimeType: string;
   languageHint?: string;
 }): Promise<{ transcript: string; model: string }> {
-  const { ai, model } = getClient();
+  const { ai, models } = getClient();
 
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 25000);
+  let lastErr: unknown;
+  for (const model of models) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 25000);
 
-  try {
-    const response = await ai.models.generateContent({
-      model,
-      contents: [
-        {
-          role: "user",
-          parts: [
-            {
-              text: `Transcribe this Indian speaker's voice recording accurately in its original spoken language(s) (Gujarati, Hindi, English, Hinglish, Marathi, Tamil, Telugu, Bengali, or mixed code-switched speech). Return ONLY the exact spoken transcript text. Language hint: ${
-                params.languageHint || "auto"
-              }.`,
-            },
-            {
-              inlineData: {
-                mimeType: params.mimeType || "audio/webm",
-                data: params.base64Audio,
+    try {
+      const response = await ai.models.generateContent({
+        model,
+        contents: [
+          {
+            role: "user",
+            parts: [
+              {
+                text: `Transcribe this Indian speaker's voice recording accurately in its original spoken language(s) (Gujarati, Hindi, English, Hinglish, Marathi, Tamil, Telugu, Bengali, or mixed code-switched speech). Return ONLY the exact spoken transcript text. Language hint: ${
+                  params.languageHint || "auto"
+                }.`,
               },
-            },
-          ],
+              {
+                inlineData: {
+                  mimeType: params.mimeType || "audio/webm",
+                  data: params.base64Audio,
+                },
+              },
+            ],
+          },
+        ],
+        config: {
+          temperature: 0.1,
+          abortSignal: controller.signal,
         },
-      ],
-      config: {
-        temperature: 0.1,
-        abortSignal: controller.signal,
-      },
-    });
+      });
 
-    return {
-      transcript: response.text?.trim() || "",
-      model,
-    };
-  } catch (err) {
-    throw classifyGeminiError(err);
-  } finally {
-    clearTimeout(timeout);
+      return {
+        transcript: response.text?.trim() || "",
+        model,
+      };
+    } catch (err) {
+      lastErr = err;
+      if (!isRetryableModelError(err)) {
+        throw classifyGeminiError(err);
+      }
+    } finally {
+      clearTimeout(timeout);
+    }
   }
+
+  throw classifyGeminiError(lastErr);
 }
 
 export async function verifyGeminiConnection(): Promise<{
@@ -288,12 +348,12 @@ export async function verifyGeminiConnection(): Promise<{
       systemPrompt: "Reply with exactly: OK",
       history: [],
       userMessage: "Ping",
-      timeoutMs: 10000,
+      timeoutMs: 12000,
     });
     return {
       ok: Boolean(res.text),
       model: res.model,
-      message: "Google Gemini SDK connected and verified.",
+      message: `Google Gemini SDK (${res.model}) connected and verified.`,
     };
   } catch (err) {
     const classified = classifyGeminiError(err);

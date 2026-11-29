@@ -239,6 +239,7 @@ export function AwaazSaathiApp({
           assistantMessage?: ChatMessage;
           liveWeather?: WeatherResult | null;
           ttsBcp47?: string;
+          errorCode?: string;
           error?: string;
         };
 
@@ -246,6 +247,10 @@ export function AwaazSaathiApp({
           setVoiceError(data.error || "Could not get AI response.");
           voice.setPhase("idle");
           return;
+        }
+
+        if (data.error && data.errorCode && data.errorCode !== "MISSING_KEY") {
+          setVoiceError(data.error);
         }
 
         if (data.conversationId) {

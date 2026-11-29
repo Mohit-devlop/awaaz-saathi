@@ -1,4 +1,10 @@
 import { OFFICIAL_SCHEMES } from "@/lib/constants/schemes";
+import {
+  DEFAULT_GEMINI_MODEL,
+  generateWithGeminiSDK,
+  getGeminiStatus,
+  isPlaceholderKey,
+} from "@/lib/ai/gemini-client";
 import { LanguageDetectionResult } from "@/lib/ai/language-detector";
 import {
   ChatMessage,
@@ -32,7 +38,7 @@ export interface LLMGenerationOutput {
 export class LLMNotConfiguredError extends Error {
   constructor() {
     super(
-      "No LLM API key is configured. Add GEMINI_API_KEY, OPENAI_API_KEY, or LLM_BASE_URL + LLM_API_KEY to .env.local."
+      "No conversational LLM API key is configured on the server. Add GEMINI_API_KEY or OPENAI_API_KEY to .env.local."
     );
     this.name = "LLMNotConfiguredError";
   }
@@ -43,21 +49,25 @@ export function getActiveLLMConfig(): {
   provider: "gemini" | "openai" | "openai-compatible" | "none";
   model: string | null;
 } {
-  if (process.env.GEMINI_API_KEY?.trim()) {
+  const geminiStatus = getGeminiStatus();
+  if (geminiStatus.configured) {
     return {
       configured: true,
       provider: "gemini",
-      model: process.env.GEMINI_MODEL?.trim() || "gemini-2.5-flash",
+      model: geminiStatus.model || DEFAULT_GEMINI_MODEL,
     };
   }
-  if (process.env.OPENAI_API_KEY?.trim()) {
+  if (!isPlaceholderKey(process.env.OPENAI_API_KEY)) {
     return {
       configured: true,
       provider: "openai",
       model: process.env.OPENAI_MODEL?.trim() || "gpt-4o-mini",
     };
   }
-  if (process.env.LLM_BASE_URL?.trim() && process.env.LLM_API_KEY?.trim()) {
+  if (
+    process.env.LLM_BASE_URL?.trim() &&
+    !isPlaceholderKey(process.env.LLM_API_KEY)
+  ) {
     return {
       configured: true,
       provider: "openai-compatible",
@@ -91,14 +101,16 @@ User Preferred Language: ${input.preferredLanguage}
 Detected Spoken Language(s): ${input.detection.detectedLanguages.join(", ")} (Code-switched: ${input.detection.isCodeSwitched})
 User Default Location: ${input.userLocation}
 
-CORE BEHAVIOR RULES:
-1. Respond in a warm, respectful Indian conversational style suited for voice output (concise, natural sentences, easy to understand when read aloud).
-2. Match the user's language or requested target language (e.g., if they ask "explain in Gujarati", reply in natural Gujarati; if they speak Hinglish or Hindi, reply in clear Hindi/Hinglish; if Gujarati, reply in Gujarati; if English, clear Indian English).
-3. NEVER fabricate facts, prices, schemes, dates, or medical/pesticide dosages. If uncertain, honestly say you are unsure and explain what to check.
-4. For Farmer crop diseases: ask relevant clarifying follow-up questions (crop type, leaf/stem symptoms, recent rain/irrigation) and provide cautious preliminary guidance recommending local Krishi Vigyan Kendra (KVK) verification before applying chemicals.
-5. For Business sales, expenses, or customer orders: NEVER assume or guess amounts, item names, or customer names. Extract a pendingAction with needsClarification=true if any critical field (like amount for sale/expense) is missing or ambiguous.
-6. For Reminders / Tasks: Extract a pendingAction with needsClarification=true if the task title or time is unclear.
-7. For Government Schemes (Yojana): Prioritize the verified official schemes below and clearly label official portals (.gov.in) vs general guidance.
+CORE BEHAVIOR & MULTILINGUAL RULES:
+1. Understand and respond naturally in Gujarati, Hindi, English, Hinglish, Marathi, Tamil, Telugu, Bengali, Kannada, Punjabi, or Malayalam — and seamlessly handle mixed-language sentences (code-switching).
+2. Always match the user's preferred or spoken language unless they explicitly ask for a different language (e.g., "explain in Gujarati"). Use clear, natural, everyday phrasing suited for voice playback.
+3. Explain complicated topics (government schemes, finance, farming, digital tools) in simple, easy-to-follow steps without heavy jargon.
+4. Remember the full conversation context, handle follow-up questions gracefully, and ask helpful clarifying follow-up questions whenever details are missing.
+5. NEVER fabricate facts, prices, dates, schemes, or medical/pesticide dosages. If uncertain, state clearly what is verified vs what should be checked locally.
+6. For Farmer crop issues: ask relevant follow-up questions (crop name, leaf/stem symptoms, irrigation/rain) and give cautious preliminary guidance recommending local Krishi Vigyan Kendra (KVK) verification before applying chemicals.
+7. For Business sales, expenses, or customer orders: NEVER assume or guess amounts, item names, or customer names. Extract a pendingAction with needsClarification=true if any critical field (like amount for sale/expense) is missing or ambiguous.
+8. For Reminders / Tasks: Extract a pendingAction with needsClarification=true if the task title or time is unclear.
+9. For Government Schemes (Yojana): Prioritize the verified official schemes below and clearly distinguish official portal facts (.gov.in) from general guidance.
 
 VERIFIED OFFICIAL SCHEMES REFERENCE:
 ${schemesBrief}
@@ -106,7 +118,7 @@ ${weatherSection}
 
 OUTPUT FORMAT (STRICT JSON ONLY, no markdown fences):
 {
-  "reply": "Your concise, helpful spoken-friendly answer in the user's language",
+  "reply": "Your concise, polite, helpful spoken-friendly answer in the user's language",
   "detectedLanguage": "Human-readable language name(s), e.g. Gujarati + Hindi",
   "ttsBcp47": "Best BCP-47 speech code for reading your reply aloud: hi-IN | gu-IN | en-IN | mr-IN | ta-IN | te-IN | bn-IN | kn-IN | pa-IN | ml-IN",
   "pendingAction": null OR one of:
@@ -181,60 +193,26 @@ export async function generateAssistantResponse(
   const recentHistory = input.history.slice(-10);
 
   if (cfg.provider === "gemini") {
-    const apiKey = process.env.GEMINI_API_KEY!.trim();
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-      cfg.model
-    )}:generateContent?key=${encodeURIComponent(apiKey)}`;
-
-    const contents = [
-      ...recentHistory.map((m) => ({
-        role: m.role === "assistant" ? "model" : "user",
-        parts: [{ text: m.content }],
-      })),
-      {
-        role: "user",
-        parts: [{ text: input.userMessage }],
-      },
-    ];
-
-    const res = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: systemPrompt }] },
-        contents,
-        generationConfig: {
-          temperature: 0.4,
-          responseMimeType: "application/json",
-        },
-      }),
+    const sdkResult = await generateWithGeminiSDK({
+      systemPrompt,
+      history: recentHistory,
+      userMessage: input.userMessage,
+      responseMimeType: "application/json",
     });
 
-    if (!res.ok) {
-      const errText = await res.text();
-      throw new Error(`Gemini API error (${res.status}): ${errText.slice(0, 300)}`);
-    }
-
-    const data = (await res.json()) as {
-      candidates?: { content?: { parts?: { text?: string }[] } }[];
-    };
-    const rawText =
-      data.candidates?.[0]?.content?.parts?.[0]?.text ??
-      "Maaf kijiye, main abhi jawaab nahi bana paaya.";
-
     const parsed = safeParseLLMJson(
-      rawText,
+      sdkResult.text,
       input.detection.ttsBcp47,
       input.detection.primaryLabel
     );
     return {
       ...parsed,
-      providerName: "Google Gemini",
-      modelName: cfg.model,
+      providerName: "Google Gemini (Official SDK)",
+      modelName: sdkResult.model,
     };
   }
 
-  // OpenAI or OpenAI-compatible
+  // OpenAI or OpenAI-compatible fallback
   const isCustom = cfg.provider === "openai-compatible";
   const baseUrl = (
     isCustom ? process.env.LLM_BASE_URL!.trim() : "https://api.openai.com/v1"
@@ -252,40 +230,47 @@ export async function generateAssistantResponse(
     { role: "user", content: input.userMessage },
   ];
 
-  const res = await fetch(`${baseUrl}/chat/completions`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${apiKey}`,
-    },
-    body: JSON.stringify({
-      model: cfg.model,
-      messages,
-      temperature: 0.4,
-      response_format: { type: "json_object" },
-    }),
-  });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 25000);
 
-  if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(`LLM API error (${res.status}): ${errText.slice(0, 300)}`);
+  try {
+    const res = await fetch(`${baseUrl}/chat/completions`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model: cfg.model,
+        messages,
+        temperature: 0.4,
+        response_format: { type: "json_object" },
+      }),
+      signal: controller.signal,
+    });
+
+    if (!res.ok) {
+      throw new Error(`LLM API error (${res.status})`);
+    }
+
+    const data = (await res.json()) as {
+      choices?: { message?: { content?: string } }[];
+    };
+    const rawText =
+      data.choices?.[0]?.message?.content ??
+      "Maaf kijiye, main abhi jawaab nahi bana paaya.";
+
+    const parsed = safeParseLLMJson(
+      rawText,
+      input.detection.ttsBcp47,
+      input.detection.primaryLabel
+    );
+    return {
+      ...parsed,
+      providerName: isCustom ? "OpenAI-Compatible LLM" : "OpenAI",
+      modelName: cfg.model,
+    };
+  } finally {
+    clearTimeout(timer);
   }
-
-  const data = (await res.json()) as {
-    choices?: { message?: { content?: string } }[];
-  };
-  const rawText =
-    data.choices?.[0]?.message?.content ??
-    "Maaf kijiye, main abhi jawaab nahi bana paaya.";
-
-  const parsed = safeParseLLMJson(
-    rawText,
-    input.detection.ttsBcp47,
-    input.detection.primaryLabel
-  );
-  return {
-    ...parsed,
-    providerName: isCustom ? "OpenAI-Compatible LLM" : "OpenAI",
-    modelName: cfg.model,
-  };
 }

@@ -1,4 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
+import {
+  classifyGeminiError,
+  GeminiServiceError,
+  getGeminiStatus,
+} from "@/lib/ai/gemini-client";
 import { detectLanguage, isSpeechUnclear } from "@/lib/ai/language-detector";
 import {
   generateAssistantResponse,
@@ -6,10 +11,15 @@ import {
   LLMNotConfiguredError,
 } from "@/lib/ai/llm-provider";
 import { getCurrentUser } from "@/lib/auth/session";
-import { UNCLEAR_SPEECH_MESSAGE } from "@/lib/constants/languages";
+import {
+  SUPPORTED_LANGUAGES,
+  UNCLEAR_SPEECH_MESSAGE,
+} from "@/lib/constants/languages";
 import { dbRepo } from "@/lib/db/database";
 import { fetchLiveIndianWeather } from "@/lib/services/weather";
 import { LanguageCode, ModuleId, WeatherResult } from "@/types";
+
+const ALLOWED_LANGUAGES = new Set(SUPPORTED_LANGUAGES.map((l) => l.code));
 
 const WEATHER_KEYWORDS =
   /(weather|mausam|havaman|rain|barish|paus|temperature|forecast|હવામાન|વરસાદ|मौसम|बारिश|வானிலை|వాతావరణం|আবহাওয়া)/i;
@@ -41,7 +51,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const body = (await req.json()) as {
+    const body = (await req.json().catch(() => ({}))) as {
       message?: string;
       conversationId?: string;
       moduleContext?: ModuleId;
@@ -52,7 +62,18 @@ export async function POST(req: NextRequest) {
 
     const text = body.message?.trim() || "";
     const moduleContext: ModuleId = body.moduleContext ?? "assistant";
-    const langHint: LanguageCode = body.preferredLanguage ?? user.preferredLanguage ?? "auto";
+    const langHint: LanguageCode =
+      body.preferredLanguage ?? user.preferredLanguage ?? "auto";
+
+    if (!ALLOWED_LANGUAGES.has(langHint)) {
+      return NextResponse.json(
+        {
+          errorCode: "UNSUPPORTED_LANGUAGE",
+          error: `Language "${langHint}" is not supported. Supported: Gujarati, Hindi, English, Hinglish, Marathi, Tamil, Telugu, Bengali, Kannada, Punjabi, Malayalam.`,
+        },
+        { status: 400 }
+      );
+    }
 
     // Ensure or create conversation
     let conversationId = body.conversationId;
@@ -99,7 +120,10 @@ export async function POST(req: NextRequest) {
 
     if (!text) {
       return NextResponse.json(
-        { error: "Message text cannot be empty." },
+        {
+          errorCode: "EMPTY_MESSAGE",
+          error: "Please enter or speak a question first.",
+        },
         { status: 400 }
       );
     }
@@ -128,15 +152,91 @@ export async function POST(req: NextRequest) {
     }
 
     const llmCfg = getActiveLLMConfig();
+    const geminiStatus = getGeminiStatus();
+
     if (!llmCfg.configured) {
+      const keyNote = geminiStatus.isPlaceholder
+        ? "GEMINI_API_KEY in .env.local still contains the placeholder (`your_actual_gemini_api_key_here`). Replace it with your genuine Google Gemini API key and restart the server."
+        : "No conversational LLM API key is currently configured on the server. Add GEMINI_API_KEY to .env.local and restart the server.";
+
       const honestMessage = liveWeather
-        ? `Live Open-Meteo weather fetched for ${liveWeather.locationName}: ${liveWeather.current.temperature}°C (${liveWeather.current.condition}).\n\nHowever, no conversational LLM API key is currently configured on the server. To enable full multilingual AI answers, add GEMINI_API_KEY or OPENAI_API_KEY to .env.local. You can also explore the clearly labelled Hackathon Demo Mode.`
-        : "No LLM API key is configured on the server yet. Awaaz Saathi never fakes AI responses. Please add GEMINI_API_KEY or OPENAI_API_KEY to .env.local and restart the server, or open the clearly labelled Hackathon Demo Mode to preview end-to-end voice scenarios.";
+        ? `Live Open-Meteo weather fetched for ${liveWeather.locationName}: ${liveWeather.current.temperature}°C (${liveWeather.current.condition}).\n\n${keyNote}`
+        : `${keyNote} You can also open the clearly labelled Hackathon Demo Mode to preview sample conversations.`;
 
       const assistantMsg = dbRepo.addMessage({
         conversationId,
         role: "assistant",
         content: honestMessage,
+        detectedLanguage: detection.primaryLabel,
+        moduleContext,
+        sourceLabel: liveWeather ? "Live Weather API" : "Setup Required",
+      });
+
+      return NextResponse.json({
+        conversationId,
+        userMessage: userMsg,
+        assistantMessage: assistantMsg,
+        liveWeather,
+        ttsBcp47: detection.ttsBcp47,
+        setupRequired: true,
+        errorCode: "MISSING_KEY",
+      });
+    }
+
+    const history = dbRepo
+      .getMessages(conversationId)
+      .slice(0, -1)
+      .filter((m) => m.role === "user" || m.role === "assistant")
+      .map((m) => ({ role: m.role, content: m.content }));
+
+    try {
+      const aiResult = await generateAssistantResponse({
+        userMessage: text,
+        history,
+        userCategory: user.category,
+        preferredLanguage: langHint,
+        userLocation: user.location,
+        moduleContext,
+        detection,
+        liveWeather,
+      });
+
+      const assistantMsg = dbRepo.addMessage({
+        conversationId,
+        role: "assistant",
+        content: aiResult.reply,
+        detectedLanguage: aiResult.detectedLanguage,
+        moduleContext,
+        pendingAction: aiResult.pendingAction,
+        sourceLabel: liveWeather ? "Live Weather API" : "Live AI",
+      });
+
+      return NextResponse.json({
+        conversationId,
+        userMessage: userMsg,
+        assistantMessage: assistantMsg,
+        liveWeather,
+        ttsBcp47: aiResult.ttsBcp47,
+        provider: {
+          name: aiResult.providerName,
+          model: aiResult.modelName,
+        },
+        setupRequired: false,
+      });
+    } catch (aiErr) {
+      const classified =
+        aiErr instanceof GeminiServiceError
+          ? aiErr
+          : classifyGeminiError(aiErr);
+
+      const errorReply = liveWeather
+        ? `Live Open-Meteo weather for ${liveWeather.locationName}: ${liveWeather.current.temperature}°C (${liveWeather.current.condition}).\n\nNote: ${classified.userFriendlyMessage}`
+        : classified.userFriendlyMessage;
+
+      const assistantMsg = dbRepo.addMessage({
+        conversationId,
+        role: "assistant",
+        content: errorReply,
         detectedLanguage: detection.primaryLabel,
         moduleContext,
         sourceLabel: liveWeather ? "Live Weather API" : "Setup Required",
@@ -149,67 +249,28 @@ export async function POST(req: NextRequest) {
           assistantMessage: assistantMsg,
           liveWeather,
           ttsBcp47: detection.ttsBcp47,
-          setupRequired: true,
+          errorCode: classified.code,
+          error: classified.userFriendlyMessage,
+          setupRequired:
+            classified.code === "MISSING_KEY" || classified.code === "INVALID_KEY",
         },
         { status: 200 }
       );
     }
-
-    const history = dbRepo
-      .getMessages(conversationId)
-      .slice(0, -1)
-      .filter((m) => m.role === "user" || m.role === "assistant")
-      .map((m) => ({ role: m.role, content: m.content }));
-
-    const aiResult = await generateAssistantResponse({
-      userMessage: text,
-      history,
-      userCategory: user.category,
-      preferredLanguage: langHint,
-      userLocation: user.location,
-      moduleContext,
-      detection,
-      liveWeather,
-    });
-
-    const assistantMsg = dbRepo.addMessage({
-      conversationId,
-      role: "assistant",
-      content: aiResult.reply,
-      detectedLanguage: aiResult.detectedLanguage,
-      moduleContext,
-      pendingAction: aiResult.pendingAction,
-      sourceLabel: liveWeather ? "Live Weather API" : "Live AI",
-    });
-
-    return NextResponse.json({
-      conversationId,
-      userMessage: userMsg,
-      assistantMessage: assistantMsg,
-      liveWeather,
-      ttsBcp47: aiResult.ttsBcp47,
-      provider: {
-        name: aiResult.providerName,
-        model: aiResult.modelName,
-      },
-      setupRequired: false,
-    });
   } catch (err) {
     if (err instanceof LLMNotConfiguredError) {
       return NextResponse.json(
-        { error: err.message, setupRequired: true },
+        { error: err.message, setupRequired: true, errorCode: "MISSING_KEY" },
         { status: 503 }
       );
     }
-    console.error("Chat API error:", err);
+    const classified = classifyGeminiError(err);
     return NextResponse.json(
       {
-        error:
-          err instanceof Error
-            ? err.message
-            : "Failed to process AI request.",
+        errorCode: classified.code,
+        error: classified.userFriendlyMessage,
       },
-      { status: 500 }
+      { status: classified.statusCode }
     );
   }
 }

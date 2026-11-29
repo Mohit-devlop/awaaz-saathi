@@ -12,6 +12,7 @@
     "test": "node --test src/lib/__tests__/*.test.ts"
   },
   "dependencies": {
+    "@google/genai": "^3.6.1",
     "lucide-react": "^0.511.0",
     "next": "^15.3.3",
     "react": "^19.1.0",

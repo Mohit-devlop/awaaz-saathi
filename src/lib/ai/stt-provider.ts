@@ -1,7 +1,13 @@
+import {
+  getGeminiStatus,
+  isPlaceholderKey,
+  transcribeAudioWithGeminiSDK,
+} from "@/lib/ai/gemini-client";
+
 /**
  * Extensible Speech-to-Text (STT) Provider Architecture.
  * - Default client mode uses Browser Web Speech API (SpeechRecognition).
- * - Server-side mode supports OpenAI Whisper API or Google Gemini Audio STT when keys are configured.
+ * - Server-side mode uses OpenAI Whisper API or official Google Gemini SDK audio transcription.
  */
 
 export interface ServerSTTResult {
@@ -14,10 +20,13 @@ export function getServerSTTStatus(): {
   configured: boolean;
   provider: "openai-whisper" | "gemini-audio" | "none";
 } {
-  if (process.env.STT_API_KEY?.trim() || process.env.OPENAI_API_KEY?.trim()) {
+  if (
+    !isPlaceholderKey(process.env.STT_API_KEY) ||
+    !isPlaceholderKey(process.env.OPENAI_API_KEY)
+  ) {
     return { configured: true, provider: "openai-whisper" };
   }
-  if (process.env.GEMINI_API_KEY?.trim()) {
+  if (getGeminiStatus().configured) {
     return { configured: true, provider: "gemini-audio" };
   }
   return { configured: false, provider: "none" };
@@ -27,7 +36,12 @@ export async function transcribeAudioWithServerSTT(
   audioBlob: Blob,
   languageHint?: string
 ): Promise<ServerSTTResult> {
-  const whisperKey = process.env.STT_API_KEY?.trim() || process.env.OPENAI_API_KEY?.trim();
+  const whisperKey = !isPlaceholderKey(process.env.STT_API_KEY)
+    ? process.env.STT_API_KEY!.trim()
+    : !isPlaceholderKey(process.env.OPENAI_API_KEY)
+    ? process.env.OPENAI_API_KEY!.trim()
+    : "";
+
   if (whisperKey) {
     const formData = new FormData();
     formData.append("file", audioBlob, "recording.webm");
@@ -45,8 +59,7 @@ export async function transcribeAudioWithServerSTT(
     });
 
     if (!res.ok) {
-      const errText = await res.text();
-      throw new Error(`Whisper STT failed (${res.status}): ${errText.slice(0, 200)}`);
+      throw new Error(`Whisper STT failed (${res.status})`);
     }
 
     const data = (await res.json()) as { text?: string; language?: string };
@@ -57,54 +70,17 @@ export async function transcribeAudioWithServerSTT(
     };
   }
 
-  const geminiKey = process.env.GEMINI_API_KEY?.trim();
-  if (geminiKey) {
-    const model = process.env.GEMINI_MODEL?.trim() || "gemini-2.5-flash";
+  if (getGeminiStatus().configured) {
     const arrayBuffer = await audioBlob.arrayBuffer();
     const base64Audio = Buffer.from(arrayBuffer).toString("base64");
-    const mimeType = audioBlob.type || "audio/webm";
+    const result = await transcribeAudioWithGeminiSDK({
+      base64Audio,
+      mimeType: audioBlob.type || "audio/webm",
+      languageHint,
+    });
 
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-        model
-      )}:generateContent?key=${encodeURIComponent(geminiKey)}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [
-            {
-              role: "user",
-              parts: [
-                {
-                  text: `Transcribe this Indian user's speech accurately in its original spoken language(s) (including Gujarati, Hindi, Hinglish, English, Marathi, Tamil, Telugu, Bengali, or mixed sentences). Output ONLY the exact transcript text with no explanation. Language hint: ${
-                    languageHint || "auto"
-                  }.`,
-                },
-                {
-                  inlineData: {
-                    mimeType,
-                    data: base64Audio,
-                  },
-                },
-              ],
-            },
-          ],
-        }),
-      }
-    );
-
-    if (!res.ok) {
-      const errText = await res.text();
-      throw new Error(`Gemini Audio STT failed (${res.status}): ${errText.slice(0, 200)}`);
-    }
-
-    const data = (await res.json()) as {
-      candidates?: { content?: { parts?: { text?: string }[] } }[];
-    };
-    const transcript = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() ?? "";
     return {
-      transcript,
+      transcript: result.transcript,
       language: languageHint,
       provider: "gemini-audio",
     };

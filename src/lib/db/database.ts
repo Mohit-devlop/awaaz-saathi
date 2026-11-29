@@ -209,6 +209,15 @@ export const dbRepo = {
     const existing = this.getUserById(userId);
     if (!existing) return null;
 
+    const nextName =
+      typeof updates.name === "string" && updates.name.trim()
+        ? updates.name.trim()
+        : existing.name;
+    const nextLocation =
+      typeof updates.location === "string" && updates.location.trim()
+        ? updates.location.trim()
+        : existing.location;
+
     const db = getDb();
     db.prepare(
       `UPDATE users SET
@@ -222,10 +231,10 @@ export const dbRepo = {
         noise_environment = ?
        WHERE id = ?`
     ).run(
-      updates.name ?? existing.name,
+      nextName,
       updates.category ?? existing.category,
       updates.preferredLanguage ?? existing.preferredLanguage,
-      updates.location ?? existing.location,
+      nextLocation,
       (updates.largeText ?? existing.largeText) ? 1 : 0,
       (updates.autoSpeak ?? existing.autoSpeak) ? 1 : 0,
       (updates.continuousListening ?? existing.continuousListening) ? 1 : 0,
@@ -334,9 +343,14 @@ export const dbRepo = {
     return { ...msg, id, createdAt: now };
   },
 
-  markMessageActionConfirmed(messageId: string): void {
+  markMessageActionConfirmed(userId: string, messageId: string): void {
     const db = getDb();
-    db.prepare("UPDATE messages SET action_confirmed = 1 WHERE id = ?").run(messageId);
+    db.prepare(
+      `UPDATE messages
+       SET action_confirmed = 1
+       WHERE id = ?
+         AND conversation_id IN (SELECT id FROM conversations WHERE user_id = ?)`
+    ).run(messageId, userId);
   },
 
   clearConversations(userId: string): void {

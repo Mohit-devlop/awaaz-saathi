@@ -122,6 +122,7 @@ export function AwaazSaathiApp({
     message?: string;
     errorCode?: string | null;
   }>({ checked: false, verified: false });
+  const aiVerifyCheckedRef = useRef(false);
   const [backupModelNotice, setBackupModelNotice] = useState<string | null>(null);
   const isSendingRef = useRef(false);
 
@@ -182,7 +183,8 @@ export function AwaazSaathiApp({
       if (healthRes.ok) {
         const hData = (await healthRes.json()) as ProviderHealth;
         setHealth(hData);
-        if (!aiVerify.checked) {
+        if (!aiVerifyCheckedRef.current) {
+          aiVerifyCheckedRef.current = true;
           if (hData.llm.configured && hData.llm.provider === "gemini") {
             const vRes = await fetch("/api/ai/gemini?verify=true");
             const vData = (await vRes.json()) as {
@@ -213,7 +215,7 @@ export function AwaazSaathiApp({
     } catch {
       // Offline or transient error handled gracefully
     }
-  }, [aiVerify.checked, user]);
+  }, [user]);
 
   useEffect(() => {
     if (user) {
@@ -226,13 +228,17 @@ export function AwaazSaathiApp({
   }, [messages]);
 
   const loadConversation = async (id: string) => {
-    const res = await fetch(`/api/conversations?id=${encodeURIComponent(id)}`);
-    if (res.ok) {
-      const data = (await res.json()) as { messages?: ChatMessage[] };
-      setActiveConversationId(id);
-      setMessages(data.messages ?? []);
-      setActiveModule("assistant");
-      setMobileMenuOpen(false);
+    try {
+      const res = await fetch(`/api/conversations?id=${encodeURIComponent(id)}`);
+      if (res.ok) {
+        const data = (await res.json()) as { messages?: ChatMessage[] };
+        setActiveConversationId(id);
+        setMessages(data.messages ?? []);
+        setActiveModule("assistant");
+        setMobileMenuOpen(false);
+      }
+    } catch {
+      setVoiceError("Could not load conversation history.");
     }
   };
 
@@ -382,11 +388,19 @@ export function AwaazSaathiApp({
   };
 
   const handleLogout = async () => {
-    await fetch("/api/auth/logout", { method: "POST" });
+    voice.stopSpeaking();
+    await fetch("/api/auth/logout", { method: "POST" }).catch(() => undefined);
     setUser(null);
     setMessages([]);
     setConversations([]);
+    setTransactions([]);
+    setReminders([]);
+    setLatestWeather(null);
+    setVoiceError(null);
+    setBackupModelNotice(null);
     setActiveConversationId(null);
+    aiVerifyCheckedRef.current = false;
+    setAiVerify({ checked: false, verified: false });
     setSettingsOpen(false);
   };
 

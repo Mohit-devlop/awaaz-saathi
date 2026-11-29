@@ -31,7 +31,7 @@ export async function PATCH(req: NextRequest) {
   if (!body.messageId) {
     return NextResponse.json({ error: "messageId required." }, { status: 400 });
   }
-  dbRepo.markMessageActionConfirmed(body.messageId);
+  dbRepo.markMessageActionConfirmed(user.id, body.messageId);
   return NextResponse.json({ ok: true });
 }
 

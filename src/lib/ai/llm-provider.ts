@@ -6,6 +6,7 @@ import {
   isPlaceholderKey,
 } from "@/lib/ai/gemini-client";
 import { LanguageDetectionResult } from "@/lib/ai/language-detector";
+import { normalizePendingAction } from "@/lib/ai/pending-action";
 import {
   ChatMessage,
   LanguageCode,
@@ -139,7 +140,7 @@ function safeParseLLMJson(
           : fallbackLang,
       ttsBcp47:
         typeof parsed.ttsBcp47 === "string" ? parsed.ttsBcp47 : fallbackBcp47,
-      pendingAction: (parsed.pendingAction as PendingAction | null) ?? null,
+      pendingAction: normalizePendingAction(parsed.pendingAction),
     };
   } catch {
     return {

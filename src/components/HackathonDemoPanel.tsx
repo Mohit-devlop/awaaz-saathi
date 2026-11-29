@@ -210,6 +210,7 @@ export function HackathonDemoPanel({
 
           {activeScenario.pendingAction && (
             <ConfirmationCard
+              key={activeScenario.id}
               action={activeScenario.pendingAction}
               messageId={`demo-${activeScenario.id}`}
               onSaved={async (summary) => {

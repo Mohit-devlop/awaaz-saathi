@@ -11,6 +11,7 @@ import {
   redactSecrets,
 } from "../ai/gemini-client.ts";
 import { hashPassword, verifyPassword } from "../auth/password.ts";
+import { normalizePendingAction } from "../ai/pending-action.ts";
 
 test("detectLanguage identifies Gujarati script", () => {
   const res = detectLanguage("મને આવતીકાલનું હવામાન જણાવો.");
@@ -145,4 +146,52 @@ test("executeWithRetryAndBackup surfaces BUSY_FALLBACK_MESSAGE when all models r
     (err: unknown) =>
       (err as { userFriendlyMessage?: string }).userFriendlyMessage === BUSY_FALLBACK_MESSAGE
   );
+});
+
+test("normalizePendingAction handles string/missing amounts and invalid payloads safely", () => {
+  assert.equal(normalizePendingAction(null), null);
+  assert.equal(normalizePendingAction({ type: "unknown" }), null);
+
+  const tx = normalizePendingAction({
+    type: "transaction",
+    transactionType: "bad-type",
+    amount: "2500",
+    item: null,
+  });
+  assert.deepEqual(tx, {
+    type: "transaction",
+    transactionType: "sale",
+    amount: 2500,
+    item: "",
+    customerName: undefined,
+    notes: undefined,
+    needsClarification: false,
+    clarificationPrompt: undefined,
+  });
+
+  const missingAmount = normalizePendingAction({
+    type: "transaction",
+    transactionType: "expense",
+    item: "Diesel",
+  });
+  assert.equal(missingAmount?.type, "transaction");
+  if (missingAmount?.type === "transaction") {
+    assert.equal(missingAmount.amount, null);
+    assert.equal(missingAmount.needsClarification, true);
+  }
+
+  const rem = normalizePendingAction({
+    type: "reminder",
+    title: "Take BP medicine",
+    dueAt: " 8:00 PM ",
+    category: "unknown",
+  });
+  assert.deepEqual(rem, {
+    type: "reminder",
+    title: "Take BP medicine",
+    dueAt: "8:00 PM",
+    category: "reminder",
+    needsClarification: false,
+    clarificationPrompt: undefined,
+  });
 });

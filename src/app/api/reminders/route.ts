@@ -29,14 +29,19 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Reminder title is required." }, { status: 400 });
   }
 
+  const kind = body.kind ?? "reminder";
+  if (kind !== "reminder" && kind !== "task") {
+    return NextResponse.json({ error: "Invalid reminder kind." }, { status: 400 });
+  }
+
   const reminder = dbRepo.createReminder(user.id, {
     title,
-    kind: body.kind ?? "reminder",
+    kind,
     dueAt: body.dueAt ?? null,
   });
 
   if (body.messageId) {
-    dbRepo.markMessageActionConfirmed(body.messageId);
+    dbRepo.markMessageActionConfirmed(user.id, body.messageId);
   }
 
   return NextResponse.json({ reminder }, { status: 201 });

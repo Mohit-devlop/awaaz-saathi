@@ -54,12 +54,12 @@ export function FarmerModule({
   }, []);
 
   const loadMandi = useCallback(
-    async (withDemo: boolean) => {
+    async (withDemo: boolean, commodityTerm = commodity, stateTerm = stateFilter) => {
       setMandiLoading(true);
       try {
         const params = new URLSearchParams();
-        if (commodity.trim()) params.set("commodity", commodity.trim());
-        if (stateFilter.trim()) params.set("state", stateFilter.trim());
+        if (commodityTerm.trim()) params.set("commodity", commodityTerm.trim());
+        if (stateTerm.trim()) params.set("state", stateTerm.trim());
         if (withDemo) params.set("demo", "true");
         const res = await fetch(`/api/mandi?${params.toString()}`);
         const data = (await res.json()) as MandiResult;
@@ -74,9 +74,16 @@ export function FarmerModule({
   );
 
   useEffect(() => {
-    loadWeather(defaultLocation || "Ahmedabad");
-    loadMandi(false);
-  }, [defaultLocation, loadMandi, loadWeather]);
+    const loc = defaultLocation || "Ahmedabad";
+    setCity(loc);
+    loadWeather(loc);
+  }, [defaultLocation, loadWeather]);
+
+  useEffect(() => {
+    loadMandi(false, "", "");
+    // Initial mandi load on mount only; filter changes submit via Search button/form.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return (
     <div className="space-y-6">
@@ -268,7 +275,13 @@ export function FarmerModule({
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              loadMandi(showDemoMandi);
+            }}
+            className="flex flex-wrap items-center gap-2"
+          >
             <input
               type="text"
               value={commodity}
@@ -284,14 +297,13 @@ export function FarmerModule({
               className="w-36 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs dark:border-white/10 dark:bg-[#081226] dark:text-white"
             />
             <button
-              type="button"
-              onClick={() => loadMandi(showDemoMandi)}
+              type="submit"
               className="inline-flex items-center gap-1 rounded-xl bg-[#0A1936] px-3 py-1.5 text-xs font-semibold text-white dark:bg-orange-500"
             >
               <Search className="h-3.5 w-3.5" />
               {mandiLoading ? "..." : "Search"}
             </button>
-          </div>
+          </form>
         </div>
 
         {mandi && !mandi.configured && (

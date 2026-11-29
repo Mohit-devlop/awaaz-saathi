@@ -93,6 +93,9 @@ export function useVoiceEngine(options: VoiceEngineOptions) {
   const optionsRef = useRef(options);
   optionsRef.current = options;
 
+  const phaseRef = useRef<VoicePhase>(phase);
+  phaseRef.current = phase;
+
   useEffect(() => {
     const hasSpeech =
       typeof window !== "undefined" &&
@@ -142,6 +145,15 @@ export function useVoiceEngine(options: VoiceEngineOptions) {
     return () => {
       discardOnEndRef.current = true;
       recognitionRef.current?.abort();
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+        try {
+          mediaRecorderRef.current.onstop = null;
+          mediaRecorderRef.current.stop();
+        } catch {
+          // ignore
+        }
+        mediaRecorderRef.current = null;
+      }
       stopAudioVisuals();
       if (typeof window !== "undefined" && "speechSynthesis" in window) {
         window.speechSynthesis.cancel();
@@ -150,11 +162,10 @@ export function useVoiceEngine(options: VoiceEngineOptions) {
   }, [stopAudioVisuals]);
 
   const startWaveformAnalyser = useCallback(async () => {
-    const env = optionsRef.current.noiseEnvironment;
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: {
         echoCancellation: true,
-        noiseSuppression: env !== "quiet" ? true : true,
+        noiseSuppression: true,
         autoGainControl: true,
       },
     });
@@ -196,13 +207,34 @@ export function useVoiceEngine(options: VoiceEngineOptions) {
     return stream;
   }, []);
 
+  const stopRecorderAndCollectBlob = useCallback(async (): Promise<Blob | null> => {
+    const rec = mediaRecorderRef.current;
+    mediaRecorderRef.current = null;
+    if (rec && rec.state !== "inactive") {
+      await new Promise<void>((resolve) => {
+        rec.onstop = () => resolve();
+        rec.onerror = () => resolve();
+        try {
+          rec.stop();
+        } catch {
+          resolve();
+        }
+      });
+    }
+    const chunks = audioChunksRef.current;
+    audioChunksRef.current = [];
+    if (!chunks || chunks.length === 0) return null;
+    return new Blob(chunks, { type: rec?.mimeType || "audio/webm" });
+  }, []);
+
   const uploadRecordedAudioToServerSTT = useCallback(
-    async (langBcp47: string): Promise<boolean> => {
-      if (!optionsRef.current.serverSttAvailable) return false;
-      const chunks = audioChunksRef.current;
-      if (!chunks || chunks.length === 0) return false;
-      const blob = new Blob(chunks, { type: "audio/webm" });
-      if (blob.size < 600) return false;
+    async (langBcp47: string, preCollectedBlob?: Blob | null): Promise<boolean> => {
+      if (!optionsRef.current.serverSttAvailable) {
+        audioChunksRef.current = [];
+        return false;
+      }
+      const blob = preCollectedBlob ?? (await stopRecorderAndCollectBlob());
+      if (!blob || blob.size < 600) return false;
 
       setPhase("processing");
       try {
@@ -215,14 +247,14 @@ export function useVoiceEngine(options: VoiceEngineOptions) {
           optionsRef.current.onFinalTranscript(data.transcript.trim(), 0.9);
           return true;
         }
+        setPhase("idle");
         return false;
       } catch {
-        return false;
-      } finally {
         setPhase("idle");
+        return false;
       }
     },
-    []
+    [stopRecorderAndCollectBlob]
   );
 
   const stopListening = useCallback(() => {
@@ -273,8 +305,15 @@ export function useVoiceEngine(options: VoiceEngineOptions) {
             if (ev.data.size > 0) audioChunksRef.current.push(ev.data);
           };
           recorder.onstop = async () => {
+            const chunks = audioChunksRef.current;
+            audioChunksRef.current = [];
+            mediaRecorderRef.current = null;
+            const blob =
+              chunks.length > 0
+                ? new Blob(chunks, { type: recorder.mimeType || "audio/webm" })
+                : null;
             stopAudioVisuals();
-            const ok = await uploadRecordedAudioToServerSTT(langBcp47);
+            const ok = await uploadRecordedAudioToServerSTT(langBcp47, blob);
             if (!ok) {
               setPhase("idle");
               optionsRef.current.onError?.(
@@ -282,7 +321,7 @@ export function useVoiceEngine(options: VoiceEngineOptions) {
               );
             }
           };
-          recorder.start();
+          recorder.start(250);
           setPhase("listening");
           return;
         }
@@ -298,7 +337,8 @@ export function useVoiceEngine(options: VoiceEngineOptions) {
       if (
         stream &&
         optionsRef.current.serverSttAvailable &&
-        typeof MediaRecorder !== "undefined"
+        typeof MediaRecorder !== "undefined" &&
+        (!mediaRecorderRef.current || mediaRecorderRef.current.state === "inactive")
       ) {
         try {
           audioChunksRef.current = [];
@@ -307,7 +347,7 @@ export function useVoiceEngine(options: VoiceEngineOptions) {
           rec.ondataavailable = (ev) => {
             if (ev.data.size > 0) audioChunksRef.current.push(ev.data);
           };
-          rec.start();
+          rec.start(250);
         } catch {
           mediaRecorderRef.current = null;
         }
@@ -389,6 +429,7 @@ export function useVoiceEngine(options: VoiceEngineOptions) {
           !retriedWithoutStreamRef.current
         ) {
           retriedWithoutStreamRef.current = true;
+          await stopRecorderAndCollectBlob();
           stopAudioVisuals();
           startRecognitionSession(langBcp47, null);
           return;
@@ -405,21 +446,10 @@ export function useVoiceEngine(options: VoiceEngineOptions) {
           return;
         }
 
-        if (
-          mediaRecorderRef.current &&
-          mediaRecorderRef.current.state === "recording"
-        ) {
-          try {
-            mediaRecorderRef.current.stop();
-          } catch {
-            // ignore
-          }
-        }
-
-        stopAudioVisuals();
-
         if (event.error === "not-allowed" || event.error === "service-not-allowed") {
           discardOnEndRef.current = true;
+          await stopRecorderAndCollectBlob();
+          stopAudioVisuals();
           setPermission("denied");
           setPhase("idle");
           optionsRef.current.onError?.(
@@ -427,7 +457,9 @@ export function useVoiceEngine(options: VoiceEngineOptions) {
           );
         } else if (event.error === "network") {
           discardOnEndRef.current = true;
-          const usedServer = await uploadRecordedAudioToServerSTT(langBcp47);
+          const recordedBlob = await stopRecorderAndCollectBlob();
+          stopAudioVisuals();
+          const usedServer = await uploadRecordedAudioToServerSTT(langBcp47, recordedBlob);
           if (!usedServer) {
             setPhase("idle");
             optionsRef.current.onError?.(
@@ -439,10 +471,12 @@ export function useVoiceEngine(options: VoiceEngineOptions) {
             finalBufferRef.current.trim() || interimBufferRef.current.trim()
           ).trim();
           if (!captured) {
+            discardOnEndRef.current = true;
+            const recordedBlob = await stopRecorderAndCollectBlob();
+            stopAudioVisuals();
             // In Auto mode, if hi-IN heard silence even though mic detected sound, try server STT if available
-            const usedServer = await uploadRecordedAudioToServerSTT(langBcp47);
+            const usedServer = await uploadRecordedAudioToServerSTT(langBcp47, recordedBlob);
             if (!usedServer) {
-              discardOnEndRef.current = true;
               setPhase("idle");
               optionsRef.current.onError?.(
                 micHadSignalRef.current
@@ -453,6 +487,8 @@ export function useVoiceEngine(options: VoiceEngineOptions) {
           }
         } else if (event.error !== "aborted") {
           discardOnEndRef.current = true;
+          await stopRecorderAndCollectBlob();
+          stopAudioVisuals();
           setPhase("idle");
           optionsRef.current.onError?.(
             `Speech recognition error (${event.error}). Try selecting your spoken language pill above or typing below.`
@@ -464,53 +500,61 @@ export function useVoiceEngine(options: VoiceEngineOptions) {
         if (recognitionRef.current !== recognition) return;
         recognitionRef.current = null;
         clearSilenceTimer();
-        if (
-          mediaRecorderRef.current &&
-          mediaRecorderRef.current.state === "recording"
-        ) {
-          try {
-            mediaRecorderRef.current.stop();
-          } catch {
-            // ignore
-          }
-        }
-        stopAudioVisuals();
+
+        const shouldDiscard = discardOnEndRef.current;
+        discardOnEndRef.current = false;
+
         const text = (
           finalBufferRef.current.trim() || interimBufferRef.current.trim()
         ).trim();
         finalBufferRef.current = "";
         interimBufferRef.current = "";
         setInterimTranscript("");
+
+        if (!shouldDiscard && !text && micHadSignalRef.current) {
+          const recordedBlob = await stopRecorderAndCollectBlob();
+          stopAudioVisuals();
+          const usedServer = await uploadRecordedAudioToServerSTT(langBcp47, recordedBlob);
+          if (!usedServer) {
+            setPhase("idle");
+            optionsRef.current.onError?.(
+              "Awaaz sunai di par speech-to-text convert nahi ho paya. Upar apni exact language (e.g. हिन्दी / ગુજરાતી / English) chunein ya Chrome browser mein try karein."
+            );
+          }
+          return;
+        }
+
+        await stopRecorderAndCollectBlob();
+        stopAudioVisuals();
         setPhase("idle");
 
-        if (!discardOnEndRef.current) {
-          if (text) {
-            optionsRef.current.onFinalTranscript(text, confidenceRef.current);
-          } else if (micHadSignalRef.current) {
-            // Browser returned empty despite mic signal -> try server STT if available, else show clear message (never spam chat!)
-            const usedServer = await uploadRecordedAudioToServerSTT(langBcp47);
-            if (!usedServer) {
-              optionsRef.current.onError?.(
-                "Awaaz sunai di par speech-to-text convert nahi ho paya. Upar apni exact language (e.g. हिन्दी / ગુજરાતી / English) chunein ya Chrome browser mein try karein."
-              );
-            }
-          }
+        if (!shouldDiscard && text) {
+          optionsRef.current.onFinalTranscript(text, confidenceRef.current);
         }
-        discardOnEndRef.current = false;
       };
 
       try {
         recognition.start();
       } catch {
+        recognitionRef.current = null;
+        void stopRecorderAndCollectBlob();
         stopAudioVisuals();
         setPhase("idle");
       }
     },
-    [clearSilenceTimer, stopAudioVisuals, uploadRecordedAudioToServerSTT]
+    [
+      clearSilenceTimer,
+      stopAudioVisuals,
+      stopRecorderAndCollectBlob,
+      uploadRecordedAudioToServerSTT,
+    ]
   );
 
   const startListening = useCallback(async () => {
-    if (phase === "listening" || phase === "requesting_permission") {
+    if (
+      phaseRef.current === "listening" ||
+      phaseRef.current === "requesting_permission"
+    ) {
       stopListening();
       return;
     }
@@ -543,7 +587,7 @@ export function useVoiceEngine(options: VoiceEngineOptions) {
 
     const langOpt = getLanguageOption(optionsRef.current.language);
     startRecognitionSession(langOpt.bcp47, stream);
-  }, [phase, startRecognitionSession, startWaveformAnalyser, stopListening]);
+  }, [startRecognitionSession, startWaveformAnalyser, stopListening]);
 
   const speakText = useCallback(
     (text: string, bcp47Lang = "hi-IN", onFinished?: () => void) => {

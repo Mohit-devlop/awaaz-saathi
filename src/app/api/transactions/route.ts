@@ -51,8 +51,16 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const txType = body.type ?? "sale";
+    if (txType !== "sale" && txType !== "expense" && txType !== "order") {
+      return NextResponse.json(
+        { error: "Invalid transaction type." },
+        { status: 400 }
+      );
+    }
+
     const created = dbRepo.createTransaction(user.id, {
-      type: body.type ?? "sale",
+      type: txType,
       amount,
       item,
       customerName: body.customerName,
@@ -61,7 +69,7 @@ export async function POST(req: NextRequest) {
     });
 
     if (body.messageId) {
-      dbRepo.markMessageActionConfirmed(body.messageId);
+      dbRepo.markMessageActionConfirmed(user.id, body.messageId);
     }
 
     return NextResponse.json({ transaction: created }, { status: 201 });
@@ -84,8 +92,16 @@ export async function PATCH(req: NextRequest) {
     id?: string;
     status?: "completed" | "pending" | "cancelled";
   };
-  if (!body.id || !body.status) {
-    return NextResponse.json({ error: "id and status are required." }, { status: 400 });
+  if (
+    !body.id ||
+    (body.status !== "completed" &&
+      body.status !== "pending" &&
+      body.status !== "cancelled")
+  ) {
+    return NextResponse.json(
+      { error: "Valid id and status are required." },
+      { status: 400 }
+    );
   }
 
   dbRepo.updateTransactionStatus(user.id, body.id, body.status);

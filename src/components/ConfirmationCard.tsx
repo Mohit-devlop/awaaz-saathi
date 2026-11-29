@@ -22,15 +22,22 @@ export function ConfirmationCard({
 
   // Editable fields for Transaction
   const [txType, setTxType] = useState<"sale" | "expense" | "order">(
-    action.type === "transaction" ? action.transactionType : "sale"
+    action.type === "transaction" &&
+      (action.transactionType === "sale" ||
+        action.transactionType === "expense" ||
+        action.transactionType === "order")
+      ? action.transactionType
+      : "sale"
   );
   const [amount, setAmount] = useState<string>(
-    action.type === "transaction" && action.amount !== null
+    action.type === "transaction" &&
+      action.amount != null &&
+      Number.isFinite(Number(action.amount))
       ? String(action.amount)
       : ""
   );
   const [item, setItem] = useState<string>(
-    action.type === "transaction" ? action.item : ""
+    action.type === "transaction" ? action.item || "" : ""
   );
   const [customerName, setCustomerName] = useState<string>(
     action.type === "transaction" ? action.customerName || "" : ""
@@ -38,7 +45,7 @@ export function ConfirmationCard({
 
   // Editable fields for Reminder
   const [remTitle, setRemTitle] = useState<string>(
-    action.type === "reminder" ? action.title : ""
+    action.type === "reminder" ? action.title || "" : ""
   );
   const [dueAt, setDueAt] = useState<string>(
     action.type === "reminder" ? action.dueAt || "" : ""

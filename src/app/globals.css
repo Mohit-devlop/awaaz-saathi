@@ -1,0 +1,67 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --bg-page: #f8fafc;
+  --bg-surface: #ffffff;
+  --bg-elevated: #f1f5f9;
+  --text-primary: #0a1628;
+  --text-secondary: #475569;
+  --border-subtle: rgba(15, 23, 42, 0.1);
+  --navy-deep: #08142c;
+  --saffron: #f97316;
+  --india-green: #15803d;
+}
+
+.dark {
+  --bg-page: #060e1f;
+  --bg-surface: #0d1b36;
+  --bg-elevated: #132548;
+  --text-primary: #f8fafc;
+  --text-secondary: #94a3b8;
+  --border-subtle: rgba(248, 250, 252, 0.12);
+}
+
+html,
+body {
+  background-color: var(--bg-page);
+  color: var(--text-primary);
+  font-family: var(--font-sans), "Noto Sans Devanagari", "Noto Sans Gujarati", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+@keyframes pulseRing {
+  0% {
+    transform: scale(0.95);
+    opacity: 0.75;
+  }
+  70% {
+    transform: scale(1.32);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.32);
+    opacity: 0;
+  }
+}
+
+.mic-pulse-ring {
+  animation: pulseRing 1.8s cubic-bezier(0.24, 0, 0.38, 1) infinite;
+}
+
+.glass-panel {
+  background: rgba(255, 255, 255, 0.82);
+  backdrop-filter: blur(14px);
+}
+
+.dark .glass-panel {
+  background: rgba(13, 27, 54, 0.8);
+  backdrop-filter: blur(14px);
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+}

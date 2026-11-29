@@ -1,0 +1,981 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  AlertTriangle,
+  CalendarCheck,
+  Check,
+  CloudSun,
+  Edit3,
+  Globe,
+  History,
+  Landmark,
+  Menu,
+  MessageSquarePlus,
+  Mic,
+  MicOff,
+  Moon,
+  PlayCircle,
+  Send,
+  Settings,
+  ShieldCheck,
+  Sparkles,
+  Sprout,
+  Store,
+  Sun,
+  Trash2,
+  Volume2,
+  VolumeX,
+  WifiOff,
+  X,
+} from "lucide-react";
+import { BrandLogo } from "@/components/BrandLogo";
+import { BusinessModule } from "@/components/BusinessModule";
+import { ConfirmationCard } from "@/components/ConfirmationCard";
+import { DailyModule } from "@/components/DailyModule";
+import { FarmerModule } from "@/components/FarmerModule";
+import { HackathonDemoPanel } from "@/components/HackathonDemoPanel";
+import { OnboardingAuthModal } from "@/components/OnboardingAuthModal";
+import { SettingsDrawer } from "@/components/SettingsDrawer";
+import { VoiceWaveform } from "@/components/VoiceWaveform";
+import { YojanaModule } from "@/components/YojanaModule";
+import {
+  CATEGORY_PROFILES,
+  SUPPORTED_LANGUAGES,
+  WELCOME_MESSAGE,
+} from "@/lib/constants/languages";
+import { useVoiceEngine } from "@/lib/voice/useVoiceEngine";
+import {
+  BusinessTransaction,
+  ChatMessage,
+  ConversationSummary,
+  LanguageCode,
+  ModuleId,
+  ProviderHealth,
+  ReminderItem,
+  UserProfile,
+  WeatherResult,
+} from "@/types";
+
+const NAV_ITEMS: { id: ModuleId; label: string; icon: typeof Mic }[] = [
+  { id: "assistant", label: "Voice Hub", icon: Mic },
+  { id: "farmer", label: "Farmer Saathi", icon: Sprout },
+  { id: "business", label: "Business Saathi", icon: Store },
+  { id: "yojana", label: "Yojana Saathi", icon: Landmark },
+  { id: "daily", label: "Daily Saathi", icon: CalendarCheck },
+  { id: "demo", label: "Hackathon Demo", icon: PlayCircle },
+];
+
+export function AwaazSaathiApp({
+  initialUser,
+  initialHealth,
+}: {
+  initialUser: UserProfile | null;
+  initialHealth: ProviderHealth;
+}) {
+  const [user, setUser] = useState<UserProfile | null>(initialUser);
+  const [health, setHealth] = useState<ProviderHealth>(initialHealth);
+  const [activeModule, setActiveModule] = useState<ModuleId>("assistant");
+  const [darkMode, setDarkMode] = useState(false);
+  const [isOnline, setIsOnline] = useState(true);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+
+  // Conversation state
+  const [conversations, setConversations] = useState<ConversationSummary[]>([]);
+  const [activeConversationId, setActiveConversationId] = useState<string | null>(
+    null
+  );
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [textInput, setTextInput] = useState("");
+  const [reviewBeforeSend, setReviewBeforeSend] = useState(false);
+  const [voiceError, setVoiceError] = useState<string | null>(null);
+  const [latestWeather, setLatestWeather] = useState<WeatherResult | null>(null);
+
+  // Domain records
+  const [transactions, setTransactions] = useState<BusinessTransaction[]>([]);
+  const [reminders, setReminders] = useState<ReminderItem[]>([]);
+
+  const chatEndRef = useRef<HTMLDivElement | null>(null);
+
+  // Theme initialization
+  useEffect(() => {
+    const saved = localStorage.getItem("awaaz_theme");
+    const prefersDark =
+      saved === "dark" ||
+      (!saved && window.matchMedia("(prefers-color-scheme: dark)").matches);
+    setDarkMode(prefersDark);
+    document.documentElement.classList.toggle("dark", prefersDark);
+
+    const onOnline = () => setIsOnline(true);
+    const onOffline = () => setIsOnline(false);
+    setIsOnline(navigator.onLine);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+    };
+  }, []);
+
+  const toggleTheme = () => {
+    const next = !darkMode;
+    setDarkMode(next);
+    document.documentElement.classList.toggle("dark", next);
+    localStorage.setItem("awaaz_theme", next ? "dark" : "light");
+  };
+
+  const refreshData = useCallback(async () => {
+    if (!user) return;
+    try {
+      const [convRes, txRes, remRes, healthRes] = await Promise.all([
+        fetch("/api/conversations"),
+        fetch("/api/transactions"),
+        fetch("/api/reminders"),
+        fetch("/api/health"),
+      ]);
+      if (convRes.ok) {
+        const cData = (await convRes.json()) as {
+          conversations?: ConversationSummary[];
+        };
+        setConversations(cData.conversations ?? []);
+      }
+      if (txRes.ok) {
+        const tData = (await txRes.json()) as {
+          transactions?: BusinessTransaction[];
+        };
+        setTransactions(tData.transactions ?? []);
+      }
+      if (remRes.ok) {
+        const rData = (await remRes.json()) as { reminders?: ReminderItem[] };
+        setReminders(rData.reminders ?? []);
+      }
+      if (healthRes.ok) {
+        setHealth((await healthRes.json()) as ProviderHealth);
+      }
+    } catch {
+      // Offline or transient error handled gracefully
+    }
+  }, [user]);
+
+  useEffect(() => {
+    if (user) {
+      refreshData();
+    }
+  }, [user, refreshData]);
+
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages]);
+
+  const loadConversation = async (id: string) => {
+    const res = await fetch(`/api/conversations?id=${encodeURIComponent(id)}`);
+    if (res.ok) {
+      const data = (await res.json()) as { messages?: ChatMessage[] };
+      setActiveConversationId(id);
+      setMessages(data.messages ?? []);
+      setActiveModule("assistant");
+      setMobileMenuOpen(false);
+    }
+  };
+
+  // Forward ref so voice engine can call sendMessage cleanly
+  const sendMessageRef = useRef<
+    (text: string, opts?: { isVoice?: boolean; confidence?: number }) => Promise<void>
+  >(async () => {});
+
+  const voice = useVoiceEngine({
+    language: user?.preferredLanguage ?? "auto",
+    noiseEnvironment: user?.noiseEnvironment ?? "quiet",
+    speechRate: user?.category === "senior" ? 0.88 : 0.98,
+    serverSttAvailable: health.stt.serverConfigured,
+    onFinalTranscript: (transcript, confidence) => {
+      if (!transcript.trim()) {
+        // Trigger server unclear speech handler
+        sendMessageRef.current("", { isVoice: true, confidence: 0.1 });
+        return;
+      }
+      if (reviewBeforeSend) {
+        setTextInput(transcript);
+        return;
+      }
+      sendMessageRef.current(transcript, { isVoice: true, confidence });
+    },
+    onError: (msg) => setVoiceError(msg),
+  });
+
+  const sendMessage = useCallback(
+    async (
+      rawText: string,
+      opts?: { isVoice?: boolean; confidence?: number }
+    ) => {
+      if (!user) return;
+      const trimmed = rawText.trim();
+      if (!trimmed && !opts?.isVoice) return;
+
+      setVoiceError(null);
+      setActiveModule("assistant");
+      voice.setPhase("processing");
+
+      try {
+        const res = await fetch("/api/ai/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            message: trimmed,
+            conversationId: activeConversationId ?? undefined,
+            moduleContext: activeModule,
+            preferredLanguage: user.preferredLanguage,
+            confidence: opts?.confidence,
+            isVoiceInput: Boolean(opts?.isVoice),
+          }),
+        });
+
+        const data = (await res.json()) as {
+          conversationId?: string;
+          userMessage?: ChatMessage;
+          assistantMessage?: ChatMessage;
+          liveWeather?: WeatherResult | null;
+          ttsBcp47?: string;
+          error?: string;
+        };
+
+        if (!res.ok) {
+          setVoiceError(data.error || "Could not get AI response.");
+          voice.setPhase("idle");
+          return;
+        }
+
+        if (data.conversationId) {
+          setActiveConversationId(data.conversationId);
+        }
+        if (data.liveWeather) {
+          setLatestWeather(data.liveWeather);
+        }
+
+        const appended: ChatMessage[] = [];
+        if (data.userMessage) appended.push(data.userMessage);
+        if (data.assistantMessage) appended.push(data.assistantMessage);
+
+        setMessages((prev) => [...prev, ...appended]);
+        setTextInput("");
+        await refreshData();
+
+        if (user.autoSpeak && data.assistantMessage) {
+          voice.speakText(
+            data.assistantMessage.content,
+            data.ttsBcp47 || "hi-IN",
+            () => {
+              if (user.continuousListening) {
+                voice.startListening();
+              }
+            }
+          );
+        } else {
+          voice.setPhase("idle");
+        }
+      } catch {
+        setVoiceError("Network error while contacting Awaaz Saathi.");
+        voice.setPhase("idle");
+      }
+    },
+    [activeConversationId, activeModule, refreshData, user, voice]
+  );
+
+  sendMessageRef.current = sendMessage;
+
+  const handleUpdateProfile = async (updates: Partial<UserProfile>) => {
+    const res = await fetch("/api/auth/me", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(updates),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { user: UserProfile };
+      setUser(data.user);
+    }
+  };
+
+  const handleClearHistory = async () => {
+    await fetch("/api/conversations", { method: "DELETE" });
+    setMessages([]);
+    setActiveConversationId(null);
+    setConversations([]);
+  };
+
+  const handleLogout = async () => {
+    await fetch("/api/auth/logout", { method: "POST" });
+    setUser(null);
+    setMessages([]);
+    setConversations([]);
+    setActiveConversationId(null);
+    setSettingsOpen(false);
+  };
+
+  const categoryProfile = user
+    ? CATEGORY_PROFILES[user.category]
+    : CATEGORY_PROFILES.citizen;
+
+  const fontScaleClass = user?.largeText ? "text-base sm:text-lg" : "text-sm";
+
+  return (
+    <div
+      className={`min-h-screen bg-[#F5F7FB] text-slate-900 dark:bg-[#060E1F] dark:text-slate-100 ${fontScaleClass}`}
+    >
+      {!user && (
+        <OnboardingAuthModal
+          onAuthenticated={(u) => {
+            setUser(u);
+          }}
+        />
+      )}
+
+      {user && (
+        <SettingsDrawer
+          open={settingsOpen}
+          onClose={() => setSettingsOpen(false)}
+          user={user}
+          health={health}
+          micPermission={voice.permission}
+          onUpdateProfile={handleUpdateProfile}
+          onClearHistory={handleClearHistory}
+          onLogout={handleLogout}
+        />
+      )}
+
+      {/* Top Navigation Header */}
+      <header className="sticky top-0 z-30 border-b border-slate-200/80 glass-panel dark:border-white/10 no-print">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+              className="rounded-xl p-2 text-slate-600 hover:bg-slate-100 lg:hidden dark:text-slate-300 dark:hover:bg-white/10"
+              aria-label="Toggle navigation menu"
+            >
+              {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+            </button>
+            <BrandLogo />
+          </div>
+
+          <div className="flex items-center gap-2 sm:gap-3">
+            {!isOnline && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/15 px-2.5 py-1 text-[11px] font-bold text-rose-600 dark:text-rose-300">
+                <WifiOff className="h-3.5 w-3.5" /> Offline
+              </span>
+            )}
+
+            {/* Language Selector */}
+            <div className="hidden items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 sm:flex dark:border-white/10 dark:bg-[#0D1B36]">
+              <Globe className="h-4 w-4 text-orange-500" />
+              <select
+                aria-label="Select spoken language"
+                value={user?.preferredLanguage ?? "auto"}
+                onChange={(e) =>
+                  handleUpdateProfile({
+                    preferredLanguage: e.target.value as LanguageCode,
+                  })
+                }
+                className="bg-transparent text-xs font-semibold text-slate-800 focus:outline-none dark:text-slate-100"
+              >
+                {SUPPORTED_LANGUAGES.map((lang) => (
+                  <option
+                    key={lang.code}
+                    value={lang.code}
+                    className="bg-white text-slate-900 dark:bg-[#0D1B36] dark:text-white"
+                  >
+                    {lang.nativeName} ({lang.code.toUpperCase()})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Mic Permission Badge */}
+            <span
+              title="Microphone privacy status"
+              className={`hidden md:inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+                voice.permission === "granted"
+                  ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                  : voice.permission === "denied"
+                  ? "bg-rose-500/15 text-rose-700 dark:text-rose-300"
+                  : "bg-slate-200/70 text-slate-600 dark:bg-white/10 dark:text-slate-300"
+              }`}
+            >
+              {voice.permission === "denied" ? (
+                <MicOff className="h-3 w-3" />
+              ) : (
+                <ShieldCheck className="h-3 w-3" />
+              )}
+              Mic: {voice.permission === "granted" ? "Ready" : voice.permission}
+            </span>
+
+            {/* Dark/Light toggle */}
+            <button
+              type="button"
+              onClick={toggleTheme}
+              className="rounded-xl border border-slate-200 bg-white p-2 text-slate-600 hover:bg-slate-100 dark:border-white/10 dark:bg-[#0D1B36] dark:text-slate-200"
+              aria-label="Toggle dark or light theme"
+            >
+              {darkMode ? <Sun className="h-4 w-4 text-orange-400" /> : <Moon className="h-4 w-4" />}
+            </button>
+
+            {/* Profile & Settings */}
+            <button
+              type="button"
+              onClick={() => setSettingsOpen(true)}
+              className="inline-flex items-center gap-2 rounded-xl bg-[#0A1936] px-3 py-2 text-xs font-semibold text-white hover:brightness-110 dark:bg-orange-500"
+            >
+              <Settings className="h-4 w-4" />
+              <span className="hidden sm:inline">{user?.name || "Settings"}</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Main Layout */}
+      <div className="mx-auto grid max-w-7xl grid-cols-1 gap-6 px-4 py-6 sm:px-6 lg:grid-cols-12">
+        {/* Sidebar: Modules + Recent Conversations */}
+        <aside
+          className={`${
+            mobileMenuOpen ? "block" : "hidden"
+          } lg:block lg:col-span-3 space-y-5 no-print`}
+        >
+          {/* Module Navigation */}
+          <nav className="rounded-3xl border border-slate-200 bg-white p-3 shadow-sm dark:border-white/10 dark:bg-[#0D1B36]">
+            <div className="px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              Awaaz Saathi Modules
+            </div>
+            <div className="mt-1 space-y-1">
+              {NAV_ITEMS.map((item) => {
+                const Icon = item.icon;
+                const active = activeModule === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setActiveModule(item.id);
+                      setMobileMenuOpen(false);
+                    }}
+                    className={`flex w-full items-center gap-3 rounded-2xl px-3.5 py-2.5 text-left text-xs font-semibold transition ${
+                      active
+                        ? "bg-gradient-to-r from-[#0A1936] to-[#17366E] text-white shadow-sm dark:from-orange-500 dark:to-orange-600"
+                        : "text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/5"
+                    }`}
+                  >
+                    <Icon className="h-4 w-4 shrink-0" />
+                    <span>{item.label}</span>
+                    {item.id === "demo" && (
+                      <span className="ml-auto rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-bold text-amber-600 dark:text-amber-200">
+                        4 Flows
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </nav>
+
+          {/* Recent Conversation History */}
+          <div className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-[#0D1B36]">
+            <div className="flex items-center justify-between">
+              <span className="flex items-center gap-1.5 text-xs font-bold text-slate-700 dark:text-slate-200">
+                <History className="h-4 w-4 text-orange-500" />
+                Recent Conversations
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveConversationId(null);
+                  setMessages([]);
+                  setActiveModule("assistant");
+                }}
+                className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-200 dark:bg-white/10 dark:text-slate-200"
+              >
+                <MessageSquarePlus className="h-3.5 w-3.5" /> New
+              </button>
+            </div>
+
+            {conversations.length === 0 ? (
+              <p className="mt-3 text-xs text-slate-400">
+                Your voice and text conversations will appear here.
+              </p>
+            ) : (
+              <div className="mt-3 max-h-64 space-y-1.5 overflow-y-auto pr-1">
+                {conversations.map((conv) => (
+                  <div
+                    key={conv.id}
+                    className={`group flex items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-xs transition ${
+                      activeConversationId === conv.id
+                        ? "bg-orange-50 text-orange-800 dark:bg-orange-500/15 dark:text-orange-200"
+                        : "hover:bg-slate-100 dark:hover:bg-white/5"
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => loadConversation(conv.id)}
+                      className="min-w-0 flex-1 truncate text-left font-medium"
+                    >
+                      {conv.title}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await fetch(
+                          `/api/conversations?id=${encodeURIComponent(conv.id)}`,
+                          { method: "DELETE" }
+                        );
+                        if (activeConversationId === conv.id) {
+                          setActiveConversationId(null);
+                          setMessages([]);
+                        }
+                        await refreshData();
+                      }}
+                      className="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-red-500"
+                      aria-label="Delete conversation"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Active Category Badge */}
+          {user && (
+            <div className="rounded-3xl border border-slate-200 bg-gradient-to-br from-[#0A1936] to-[#132C5C] p-4 text-white shadow-sm dark:border-white/10">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-orange-300">
+                Active Mode • {categoryProfile.hindiLabel}
+              </div>
+              <div className="mt-1 text-sm font-bold">
+                {categoryProfile.label} Experience
+              </div>
+              <p className="mt-1 text-[11px] text-slate-300">
+                Location: {user.location} • Noise: {user.noiseEnvironment}
+              </p>
+              <button
+                type="button"
+                onClick={() => setSettingsOpen(true)}
+                className="mt-3 rounded-xl bg-white/10 px-3 py-1.5 text-[11px] font-semibold hover:bg-white/20"
+              >
+                Switch Category / Language
+              </button>
+            </div>
+          )}
+        </aside>
+
+        {/* Main Workspace */}
+        <main className="lg:col-span-9 space-y-6">
+          {/* Honest Setup Notice when no LLM key is configured */}
+          {!health.llm.configured && (
+            <div className="rounded-3xl border border-amber-300/80 bg-amber-50/90 p-4 text-xs text-amber-950 shadow-xs dark:border-amber-500/35 dark:bg-amber-500/10 dark:text-amber-100 no-print">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-start gap-2.5">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                  <div>
+                    <span className="font-bold">
+                      LLM API Key Not Configured (Honest Mode):{" "}
+                    </span>
+                    Live Open-Meteo Weather, Business Ledger, Reminders, Auth, and Official Yojana Search are live right now. To enable live conversational AI replies, add{" "}
+                    <code className="rounded bg-black/10 px-1 py-0.5 font-mono">
+                      GEMINI_API_KEY
+                    </code>{" "}
+                    or{" "}
+                    <code className="rounded bg-black/10 px-1 py-0.5 font-mono">
+                      OPENAI_API_KEY
+                    </code>{" "}
+                    in <code className="font-mono">.env.local</code>.
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveModule("demo")}
+                  className="shrink-0 rounded-xl bg-amber-600 px-3 py-1.5 font-semibold text-white hover:bg-amber-700"
+                >
+                  Open Hackathon Demo Mode
+                </button>
+              </div>
+            </div>
+          )}
+
+          {activeModule === "assistant" && (
+            <>
+              {/* Hero Voice Interaction Hub */}
+              <section className="relative overflow-hidden rounded-3xl border border-slate-200/80 bg-gradient-to-br from-[#08152E] via-[#0D2147] to-[#08152E] p-6 text-white shadow-xl sm:p-8">
+                <div className="pointer-events-none absolute -right-20 -top-20 h-64 w-64 rounded-full bg-orange-500/15 blur-3xl" />
+                <div className="pointer-events-none absolute -bottom-20 -left-20 h-64 w-64 rounded-full bg-emerald-500/15 blur-3xl" />
+
+                <div className="relative flex flex-col items-center text-center">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-3 py-1 text-[11px] font-semibold text-orange-200">
+                    <Sparkles className="h-3.5 w-3.5 text-orange-400" />
+                    Multilingual Voice-First Assistant • Hindi • Gujarati • English • Marathi & More
+                  </span>
+
+                  <h1 className="mt-4 text-2xl font-bold tracking-tight sm:text-3xl">
+                    {WELCOME_MESSAGE}
+                  </h1>
+                  <p className="mt-1.5 max-w-xl text-xs text-slate-300 sm:text-sm">
+                    Tap the microphone and speak naturally — mix Hindi, Gujarati, and English in the same sentence.
+                  </p>
+
+                  {/* Prominent Animated Microphone Button */}
+                  <div className="relative mt-7 flex flex-col items-center">
+                    {voice.phase === "listening" && (
+                      <span className="mic-pulse-ring absolute inset-0 rounded-full bg-orange-500/40" />
+                    )}
+                    <button
+                      type="button"
+                      onClick={voice.startListening}
+                      aria-label={
+                        voice.phase === "listening"
+                          ? "Stop listening"
+                          : "Start speaking to Awaaz Saathi"
+                      }
+                      className={`relative z-10 flex h-24 w-24 items-center justify-center rounded-full shadow-2xl transition-transform duration-200 active:scale-95 sm:h-28 sm:w-28 ${
+                        voice.phase === "listening"
+                          ? "bg-gradient-to-br from-orange-500 to-rose-600 ring-4 ring-orange-300/40"
+                          : voice.phase === "speaking"
+                          ? "bg-gradient-to-br from-emerald-500 to-teal-600 ring-4 ring-emerald-300/30"
+                          : "bg-gradient-to-br from-orange-500 via-orange-500 to-emerald-600 hover:scale-105 ring-4 ring-white/15"
+                      }`}
+                    >
+                      <Mic className="h-10 w-10 text-white sm:h-12 sm:w-12" />
+                    </button>
+
+                    <div className="mt-4 text-xs font-bold uppercase tracking-widest text-orange-300">
+                      {voice.phase === "requesting_permission"
+                        ? "Requesting Microphone Access..."
+                        : voice.phase === "listening"
+                        ? `Listening (${voice.activeSpeechLang}) — Tap to Stop`
+                        : voice.phase === "processing"
+                        ? "Understanding Your Request..."
+                        : voice.phase === "speaking"
+                        ? "Speaking Reply..."
+                        : "Tap Microphone to Speak"}
+                    </div>
+                  </div>
+
+                  {/* Live Voice Waveform */}
+                  <div className="mt-3 w-full max-w-md rounded-2xl border border-white/10 bg-white/5 py-1">
+                    <VoiceWaveform levels={voice.waveformLevels} phase={voice.phase} />
+                  </div>
+
+                  {/* Live Interim Transcript */}
+                  {voice.interimTranscript && (
+                    <div className="mt-3 max-w-xl rounded-2xl border border-orange-400/30 bg-black/25 px-4 py-2.5 text-sm text-orange-100">
+                      &ldquo;{voice.interimTranscript}&rdquo;
+                    </div>
+                  )}
+
+                  {/* Noise & Transcript Review Controls */}
+                  <div className="mt-4 flex flex-wrap items-center justify-center gap-3 text-[11px] text-slate-300">
+                    <label className="flex cursor-pointer items-center gap-1.5 rounded-xl bg-white/10 px-3 py-1.5">
+                      <input
+                        type="checkbox"
+                        checked={reviewBeforeSend}
+                        onChange={(e) => setReviewBeforeSend(e.target.checked)}
+                        className="accent-orange-400"
+                      />
+                      Review / edit speech before sending (Noisy places)
+                    </label>
+
+                    {voice.phase === "speaking" && (
+                      <button
+                        type="button"
+                        onClick={voice.stopSpeaking}
+                        className="inline-flex items-center gap-1 rounded-xl bg-rose-500/20 px-3 py-1.5 font-semibold text-rose-200 hover:bg-rose-500/30"
+                      >
+                        <VolumeX className="h-3.5 w-3.5" /> Stop Audio
+                      </button>
+                    )}
+
+                    <select
+                      aria-label="Mobile language selector"
+                      value={user?.preferredLanguage ?? "auto"}
+                      onChange={(e) =>
+                        handleUpdateProfile({
+                          preferredLanguage: e.target.value as LanguageCode,
+                        })
+                      }
+                      className="sm:hidden rounded-xl bg-white/10 px-2.5 py-1.5 text-xs text-white"
+                    >
+                      {SUPPORTED_LANGUAGES.map((l) => (
+                        <option key={l.code} value={l.code} className="text-slate-900">
+                          {l.nativeName}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {voiceError && (
+                    <div className="mt-3 max-w-xl rounded-xl border border-rose-400/40 bg-rose-500/20 px-4 py-2 text-xs text-rose-100">
+                      {voiceError}
+                    </div>
+                  )}
+                </div>
+              </section>
+
+              {/* Quick-Access Feature Cards + Personalized Prompts */}
+              <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <button
+                  type="button"
+                  onClick={() => setActiveModule("farmer")}
+                  className="rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-xs transition hover:border-emerald-400 dark:border-white/10 dark:bg-[#0D1B36]"
+                >
+                  <CloudSun className="h-5 w-5 text-emerald-600" />
+                  <div className="mt-2 text-sm font-bold">Farmer Saathi</div>
+                  <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                    Live weather, crop tips & mandi prices
+                  </p>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveModule("business")}
+                  className="rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-xs transition hover:border-orange-400 dark:border-white/10 dark:bg-[#0D1B36]"
+                >
+                  <Store className="h-5 w-5 text-orange-500" />
+                  <div className="mt-2 text-sm font-bold">Business Saathi</div>
+                  <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                    Voice sales, expenses & customer orders
+                  </p>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveModule("yojana")}
+                  className="rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-xs transition hover:border-sky-400 dark:border-white/10 dark:bg-[#0D1B36]"
+                >
+                  <Landmark className="h-5 w-5 text-sky-600" />
+                  <div className="mt-2 text-sm font-bold">Yojana Saathi</div>
+                  <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                    Verified govt schemes & official links
+                  </p>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveModule("daily")}
+                  className="rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-xs transition hover:border-indigo-400 dark:border-white/10 dark:bg-[#0D1B36]"
+                >
+                  <CalendarCheck className="h-5 w-5 text-indigo-500" />
+                  <div className="mt-2 text-sm font-bold">Daily Saathi</div>
+                  <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                    Reminders, daily tasks & simple Q&A
+                  </p>
+                </button>
+              </section>
+
+              {/* Conversation Thread */}
+              <section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm dark:border-white/10 dark:bg-[#0D1B36]">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3 dark:border-white/10">
+                  <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                    Conversation
+                  </h2>
+                  <div className="flex flex-wrap gap-1.5">
+                    {categoryProfile.quickPrompts.map((qp) => (
+                      <button
+                        key={qp.label}
+                        type="button"
+                        onClick={() => sendMessage(qp.prompt)}
+                        className="rounded-full bg-slate-100 px-3 py-1 text-[11px] font-semibold text-slate-700 hover:bg-orange-100 hover:text-orange-800 dark:bg-white/10 dark:text-slate-200 dark:hover:bg-orange-500/20"
+                      >
+                        {qp.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="mt-4 max-h-[420px] space-y-4 overflow-y-auto pr-1">
+                  {messages.length === 0 ? (
+                    <div className="rounded-2xl bg-slate-50 p-6 text-center dark:bg-[#081226]">
+                      <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+                        {WELCOME_MESSAGE}
+                      </p>
+                      <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                        Click a quick prompt above, tap the microphone, or type below in any Indian language.
+                      </p>
+                    </div>
+                  ) : (
+                    messages.map((msg) => {
+                      const isUser = msg.role === "user";
+                      return (
+                        <div
+                          key={msg.id}
+                          className={`flex flex-col ${
+                            isUser ? "items-end" : "items-start"
+                          }`}
+                        >
+                          <div
+                            className={`max-w-[88%] rounded-2xl px-4 py-3 sm:max-w-[78%] ${
+                              isUser
+                                ? "bg-[#0A1936] text-white dark:bg-orange-600"
+                                : "border border-slate-200 bg-slate-50 text-slate-900 dark:border-white/10 dark:bg-[#081226] dark:text-slate-100"
+                            }`}
+                          >
+                            <div className="mb-1 flex flex-wrap items-center gap-2 text-[10px] opacity-80">
+                              <span className="font-bold uppercase">
+                                {isUser ? "You" : "Awaaz Saathi"}
+                              </span>
+                              {msg.detectedLanguage && (
+                                <span className="rounded-full bg-black/15 px-2 py-0.5 dark:bg-white/10">
+                                  {msg.detectedLanguage}
+                                </span>
+                              )}
+                              {msg.sourceLabel && !isUser && (
+                                <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 font-semibold text-emerald-700 dark:text-emerald-300">
+                                  {msg.sourceLabel}
+                                </span>
+                              )}
+                            </div>
+
+                            <p className="whitespace-pre-wrap leading-relaxed">
+                              {msg.content}
+                            </p>
+
+                            <div className="mt-2 flex flex-wrap items-center gap-2">
+                              {isUser && (
+                                <button
+                                  type="button"
+                                  onClick={() => setTextInput(msg.content)}
+                                  className="inline-flex items-center gap-1 text-[11px] text-orange-200 hover:underline"
+                                >
+                                  <Edit3 className="h-3 w-3" /> Edit & Resend
+                                </button>
+                              )}
+                              {!isUser && (
+                                <button
+                                  type="button"
+                                  onClick={() => voice.speakText(msg.content, "hi-IN")}
+                                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 hover:underline dark:text-emerald-400"
+                                >
+                                  <Volume2 className="h-3.5 w-3.5" /> Listen
+                                </button>
+                              )}
+                            </div>
+
+                            {!isUser && msg.pendingAction && (
+                              <ConfirmationCard
+                                action={msg.pendingAction}
+                                confirmed={msg.actionConfirmed}
+                                messageId={msg.id}
+                                onSaved={async (summary) => {
+                                  await refreshData();
+                                  setMessages((prev) => [
+                                    ...prev,
+                                    {
+                                      id: `local-${Date.now()}`,
+                                      conversationId: msg.conversationId,
+                                      role: "assistant",
+                                      content: `Confirmed: ${summary}`,
+                                      sourceLabel: "Live AI",
+                                      createdAt: new Date().toISOString(),
+                                    },
+                                  ]);
+                                }}
+                              />
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                  <div ref={chatEndRef} />
+                </div>
+
+                {/* Live Weather Mini-Card when triggered in chat */}
+                {latestWeather && (
+                  <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-sky-200 bg-sky-50/70 px-4 py-3 text-xs dark:border-sky-500/25 dark:bg-sky-500/10">
+                    <div>
+                      <span className="font-bold text-sky-900 dark:text-sky-200">
+                        Live Weather ({latestWeather.locationName}):{" "}
+                      </span>
+                      <span>
+                        {latestWeather.current.temperature}°C, {latestWeather.current.condition}, Humidity {latestWeather.current.humidity}%
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setActiveModule("farmer")}
+                      className="font-bold text-sky-700 underline dark:text-sky-300"
+                    >
+                      View 5-Day Forecast
+                    </button>
+                  </div>
+                )}
+
+                {/* Text Input Alternative */}
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    sendMessage(textInput);
+                  }}
+                  className="mt-4 flex items-center gap-2"
+                >
+                  <input
+                    type="text"
+                    value={textInput}
+                    onChange={(e) => setTextInput(e.target.value)}
+                    placeholder="Type or edit your question in Hindi, Gujarati, English, Marathi..."
+                    className="flex-1 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-900 focus:border-orange-500 focus:outline-none dark:border-white/10 dark:bg-[#081226] dark:text-white"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!textInput.trim() || voice.phase === "processing"}
+                    className="inline-flex items-center gap-1.5 rounded-2xl bg-gradient-to-r from-[#0A1936] to-[#17366E] px-5 py-3 text-xs font-semibold text-white shadow-sm hover:brightness-110 disabled:opacity-50 dark:from-orange-500 dark:to-orange-600"
+                  >
+                    {textInput.trim() && reviewBeforeSend ? (
+                      <>
+                        <Check className="h-4 w-4" /> Confirm & Send
+                      </>
+                    ) : (
+                      <>
+                        <Send className="h-4 w-4" /> Send
+                      </>
+                    )}
+                  </button>
+                </form>
+              </section>
+            </>
+          )}
+
+          {activeModule === "farmer" && (
+            <FarmerModule
+              defaultLocation={user?.location || "Ahmedabad"}
+              onAskVoiceAssistant={(prompt) => sendMessage(prompt)}
+            />
+          )}
+
+          {activeModule === "business" && (
+            <BusinessModule
+              transactions={transactions}
+              onRefresh={refreshData}
+              onAskVoiceAssistant={(prompt) => sendMessage(prompt)}
+            />
+          )}
+
+          {activeModule === "yojana" && (
+            <YojanaModule onAskVoiceAssistant={(prompt) => sendMessage(prompt)} />
+          )}
+
+          {activeModule === "daily" && (
+            <DailyModule
+              reminders={reminders}
+              onRefresh={refreshData}
+              onAskVoiceAssistant={(prompt) => sendMessage(prompt)}
+            />
+          )}
+
+          {activeModule === "demo" && (
+            <HackathonDemoPanel
+              onSpeak={(text, lang) => voice.speakText(text, lang)}
+              onTransactionSaved={refreshData}
+            />
+          )}
+        </main>
+      </div>
+
+      <footer className="mt-10 border-t border-slate-200 py-5 text-center text-xs text-slate-500 dark:border-white/10 dark:text-slate-400 no-print">
+        <strong>AWAAZ SAATHI</strong> – Technology should understand people, not force people to understand technology.
+      </footer>
+    </div>
+  );
+}

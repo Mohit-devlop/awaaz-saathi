@@ -1,0 +1,34 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { detectLanguage, isSpeechUnclear } from "../ai/language-detector.ts";
+import { hashPassword, verifyPassword } from "../auth/password.ts";
+
+test("detectLanguage identifies Gujarati script", () => {
+  const res = detectLanguage("મને આવતીકાલનું હવામાન જણાવો.");
+  assert.equal(res.primaryCode, "gu");
+  assert.equal(res.ttsBcp47, "gu-IN");
+});
+
+test("detectLanguage identifies Hinglish code-switching", () => {
+  const res = detectLanguage("Kal Ahmedabad mein weather kaisa rahega?");
+  assert.equal(res.primaryCode, "hi");
+  assert.equal(res.isCodeSwitched, true);
+  assert.ok(res.detectedLanguages.includes("English"));
+});
+
+test("detectLanguage identifies Romanized Gujarati + Hindi mix", () => {
+  const res = detectLanguage("mara dukan ma 800 nu kharch lakhjo");
+  assert.equal(res.primaryCode, "gu");
+});
+
+test("isSpeechUnclear flags empty or low-confidence noise", () => {
+  assert.equal(isSpeechUnclear("", 0.9), true);
+  assert.equal(isSpeechUnclear("hello", 0.2), true);
+  assert.equal(isSpeechUnclear("Aaj 2500 rupaye ki sale hui", 0.92), false);
+});
+
+test("password hashing and verification roundtrip", () => {
+  const hash = hashPassword("Saathi@2026");
+  assert.equal(verifyPassword("Saathi@2026", hash), true);
+  assert.equal(verifyPassword("WrongPass", hash), false);
+});

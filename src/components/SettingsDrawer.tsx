@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   CheckCircle2,
   Cpu,
@@ -43,6 +43,11 @@ export function SettingsDrawer({
   const [name, setName] = useState(user.name);
   const [location, setLocation] = useState(user.location);
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    setName(user.name);
+    setLocation(user.location);
+  }, [user.name, user.location]);
 
   if (!open) return null;
 

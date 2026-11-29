@@ -321,10 +321,12 @@ export function useVoiceEngine(options: VoiceEngineOptions) {
       recognition.maxAlternatives = 3;
 
       recognition.onstart = () => {
+        if (recognitionRef.current !== recognition) return;
         setPhase("listening");
       };
 
       recognition.onresult = (event: SpeechRecognitionEventLike) => {
+        if (recognitionRef.current !== recognition) return;
         let interim = "";
         let finalChunk = "";
         for (let i = event.resultIndex; i < event.results.length; i++) {
@@ -377,6 +379,7 @@ export function useVoiceEngine(options: VoiceEngineOptions) {
       };
 
       recognition.onerror = async (event: SpeechRecognitionErrorEventLike) => {
+        if (recognitionRef.current !== recognition) return;
         clearSilenceTimer();
 
         // Windows exclusive mic driver fix: release getUserMedia stream and retry solo
@@ -458,6 +461,8 @@ export function useVoiceEngine(options: VoiceEngineOptions) {
       };
 
       recognition.onend = async () => {
+        if (recognitionRef.current !== recognition) return;
+        recognitionRef.current = null;
         clearSilenceTimer();
         if (
           mediaRecorderRef.current &&

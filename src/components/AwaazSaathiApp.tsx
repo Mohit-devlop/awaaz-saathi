@@ -66,6 +66,26 @@ const NAV_ITEMS: { id: ModuleId; label: string; icon: typeof Mic }[] = [
   { id: "demo", label: "Hackathon Demo", icon: PlayCircle },
 ];
 
+function inferSpeechLang(content: string, detectedLanguage?: string): string {
+  if (/[\u0A80-\u0AFF]/.test(content)) return "gu-IN";
+  if (/[\u0B80-\u0BFF]/.test(content)) return "ta-IN";
+  if (/[\u0C00-\u0C7F]/.test(content)) return "te-IN";
+  if (/[\u0980-\u09FF]/.test(content)) return "bn-IN";
+  if (/[\u0C80-\u0CFF]/.test(content)) return "kn-IN";
+  if (/[\u0A00-\u0A7F]/.test(content)) return "pa-IN";
+  if (/[\u0D00-\u0D7F]/.test(content)) return "ml-IN";
+  const lang = (detectedLanguage || "").toLowerCase();
+  if (lang.includes("gujarati")) return "gu-IN";
+  if (lang.includes("marathi")) return "mr-IN";
+  if (lang.includes("tamil")) return "ta-IN";
+  if (lang.includes("telugu")) return "te-IN";
+  if (lang.includes("bengali")) return "bn-IN";
+  if (lang.includes("english") && !lang.includes("hindi") && !lang.includes("hinglish")) {
+    return "en-IN";
+  }
+  return "hi-IN";
+}
+
 export function AwaazSaathiApp({
   initialUser,
   initialHealth,
@@ -976,7 +996,12 @@ export function AwaazSaathiApp({
                               {!isUser && (
                                 <button
                                   type="button"
-                                  onClick={() => voice.speakText(msg.content, "hi-IN")}
+                                  onClick={() =>
+                                    voice.speakText(
+                                      msg.content,
+                                      inferSpeechLang(msg.content, msg.detectedLanguage)
+                                    )
+                                  }
                                   className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 hover:underline dark:text-emerald-400"
                                 >
                                   <Volume2 className="h-3.5 w-3.5" /> Listen

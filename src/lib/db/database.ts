@@ -20,7 +20,74 @@ let dbInstance: SqliteDatabaseSync | null = null;
 const globalForPg = globalThis as unknown as {
   __awaazPgPool?: PgPool;
   __awaazPgConnStr?: string;
+  __awaazPgSchemaReady?: Promise<void>;
 };
+
+const POSTGRES_SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS users (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  name TEXT NOT NULL,
+  email TEXT UNIQUE,
+  phone TEXT,
+  password_hash TEXT,
+  is_guest BOOLEAN NOT NULL DEFAULT FALSE,
+  category TEXT NOT NULL DEFAULT 'citizen',
+  preferred_language TEXT NOT NULL DEFAULT 'auto',
+  location TEXT NOT NULL DEFAULT 'Ahmedabad',
+  large_text BOOLEAN NOT NULL DEFAULT FALSE,
+  auto_speak BOOLEAN NOT NULL DEFAULT TRUE,
+  continuous_listening BOOLEAN NOT NULL DEFAULT FALSE,
+  noise_environment TEXT NOT NULL DEFAULT 'quiet',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS conversations (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  module_context TEXT NOT NULL DEFAULT 'assistant',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS messages (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  conversation_id UUID NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+  role TEXT NOT NULL,
+  content TEXT NOT NULL,
+  detected_language TEXT,
+  confidence DOUBLE PRECISION,
+  module_context TEXT,
+  pending_action_json JSONB,
+  action_confirmed BOOLEAN NOT NULL DEFAULT FALSE,
+  source_label TEXT,
+  is_unclear_speech BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS transactions (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  type TEXT NOT NULL CHECK (type IN ('sale', 'expense', 'order')),
+  amount NUMERIC(12, 2) NOT NULL CHECK (amount > 0),
+  item TEXT NOT NULL,
+  customer_name TEXT,
+  status TEXT NOT NULL DEFAULT 'completed',
+  notes TEXT,
+  confirmed_by_user BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS reminders (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'reminder',
+  due_at TEXT,
+  completed BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+`;
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -66,6 +133,36 @@ export class DatabaseServiceError extends Error {
   }
 }
 
+/**
+ * Safely encodes unescaped '@' characters inside a PostgreSQL URI password
+ * (e.g. postgresql://user:pass@123@host:6543/db -> pass%40123).
+ */
+export function normalizePostgresConnectionString(raw: string): string {
+  const trimmed = raw.trim();
+  const schemeMatch = trimmed.match(/^(postgres(?:ql)?:\/\/)(.+)$/i);
+  if (!schemeMatch) return trimmed;
+
+  const [, scheme, rest] = schemeMatch;
+  const slashIdx = rest.search(/[/?#]/);
+  const authority = slashIdx === -1 ? rest : rest.slice(0, slashIdx);
+  const suffix = slashIdx === -1 ? "" : rest.slice(slashIdx);
+
+  const lastAt = authority.lastIndexOf("@");
+  if (lastAt === -1) return trimmed;
+
+  const userinfo = authority.slice(0, lastAt);
+  const host = authority.slice(lastAt + 1);
+  const colonIdx = userinfo.indexOf(":");
+  if (colonIdx === -1) return trimmed;
+
+  const user = userinfo.slice(0, colonIdx);
+  const pass = userinfo.slice(colonIdx + 1);
+  if (!pass.includes("@")) return trimmed;
+
+  const safePass = pass.replace(/@/g, "%40");
+  return `${scheme}${user}:${safePass}@${host}${suffix}`;
+}
+
 function getPostgresConnectionString(): string | null {
   const raw = (
     process.env.DATABASE_URL ||
@@ -80,7 +177,7 @@ function getPostgresConnectionString(): string | null {
   ) {
     return null;
   }
-  return raw;
+  return normalizePostgresConnectionString(raw);
 }
 
 export function isPostgresConfigured(): boolean {
@@ -294,18 +391,34 @@ async function getPgPool(): Promise<PgPool> {
     connStr.includes("localhost") ||
     connStr.includes("127.0.0.1") ||
     connStr.includes("sslmode=disable");
+  const strictSsl =
+    connStr.includes("sslmode=verify-full") && !connStr.includes("pooler.supabase.com");
 
   const pool = new Pool({
     connectionString: connStr,
     max: 5,
     idleTimeoutMillis: 20000,
     connectionTimeoutMillis: 10000,
-    ...(isLocal ? {} : { ssl: { rejectUnauthorized: true } }),
+    ...(isLocal ? {} : { ssl: { rejectUnauthorized: strictSsl } }),
   });
 
   globalForPg.__awaazPgPool = pool;
   globalForPg.__awaazPgConnStr = connStr;
+  globalForPg.__awaazPgSchemaReady = undefined;
   return pool;
+}
+
+async function ensurePgSchema(pool: PgPool): Promise<void> {
+  if (!globalForPg.__awaazPgSchemaReady) {
+    globalForPg.__awaazPgSchemaReady = pool
+      .query(POSTGRES_SCHEMA_SQL)
+      .then(() => undefined)
+      .catch((err) => {
+        globalForPg.__awaazPgSchemaReady = undefined;
+        throw err;
+      });
+  }
+  await globalForPg.__awaazPgSchemaReady;
 }
 
 async function pgQuery<T extends Record<string, unknown>>(
@@ -314,9 +427,21 @@ async function pgQuery<T extends Record<string, unknown>>(
 ): Promise<T[]> {
   const pool = await getPgPool();
   try {
+    await ensurePgSchema(pool);
     const result = await pool.query<T>(sql, params);
     return result.rows;
   } catch (err) {
+    const code = (err as { code?: string })?.code;
+    if (code === "42P01") {
+      globalForPg.__awaazPgSchemaReady = undefined;
+      try {
+        await ensurePgSchema(pool);
+        const retry = await pool.query<T>(sql, params);
+        return retry.rows;
+      } catch (retryErr) {
+        throw classifyPgError(retryErr);
+      }
+    }
     throw classifyPgError(err);
   }
 }
@@ -343,9 +468,11 @@ async function supabaseRequest<T>(
 
   const headers: Record<string, string> = {
     apikey: cfg.serviceRoleKey,
-    Authorization: `Bearer ${cfg.serviceRoleKey}`,
     "Content-Type": "application/json",
   };
+  if (!cfg.serviceRoleKey.startsWith("sb_secret_")) {
+    headers.Authorization = `Bearer ${cfg.serviceRoleKey}`;
+  }
   if (options.prefer) {
     headers.Prefer = options.prefer;
   }

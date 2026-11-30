@@ -19,6 +19,7 @@ import {
   isDatabaseConfiguredForRuntime,
   isPostgresConfigured,
   isSupabaseConfigured,
+  normalizePostgresConnectionString,
   verifyDatabaseConnectivity,
 } from "../db/database.ts";
 
@@ -357,4 +358,19 @@ test("Supabase backend handles registration, duplicate email, schema missing, au
     if (prevKey === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY;
     else process.env.SUPABASE_SERVICE_ROLE_KEY = prevKey;
   }
+});
+
+test("normalizePostgresConnectionString escapes @ inside password without breaking clean URIs", () => {
+  assert.equal(
+    normalizePostgresConnectionString(
+      "postgresql://postgres.ref:My@Pass@aws-1.pooler.supabase.com:6543/postgres"
+    ),
+    "postgresql://postgres.ref:My%40Pass@aws-1.pooler.supabase.com:6543/postgres"
+  );
+  assert.equal(
+    normalizePostgresConnectionString(
+      "postgresql://postgres.ref:My%40Pass@aws-1.pooler.supabase.com:6543/postgres"
+    ),
+    "postgresql://postgres.ref:My%40Pass@aws-1.pooler.supabase.com:6543/postgres"
+  );
 });

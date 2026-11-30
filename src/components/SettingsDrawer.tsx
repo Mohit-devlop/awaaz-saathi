@@ -233,8 +233,17 @@ export function SettingsDrawer({
               </div>
               <div className="flex items-center justify-between">
                 <span>Database</span>
-                <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-                  {health?.database.provider ?? "sqlite"} (connected)
+                <span
+                  className={`font-semibold ${
+                    health?.database.ready
+                      ? "text-emerald-600 dark:text-emerald-400"
+                      : "text-amber-600 dark:text-amber-400"
+                  }`}
+                >
+                  {health?.database.provider ?? "sqlite"} (
+                  {health?.database.ready
+                    ? "connected"
+                    : "needs DATABASE_URL or Supabase setup on Vercel"})
                 </span>
               </div>
               <div className="flex items-center justify-between">

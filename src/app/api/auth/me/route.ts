@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth/session";
-import { dbRepo } from "@/lib/db/database";
+import { DatabaseServiceError, dbRepo } from "@/lib/db/database";
 import { LanguageCode, NoiseEnvironment, UserCategory } from "@/types";
 
 export async function GET() {
@@ -17,17 +17,30 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   }
 
-  const body = (await req.json()) as Partial<{
-    name: string;
-    category: UserCategory;
-    preferredLanguage: LanguageCode;
-    location: string;
-    largeText: boolean;
-    autoSpeak: boolean;
-    continuousListening: boolean;
-    noiseEnvironment: NoiseEnvironment;
-  }>;
+  try {
+    const body = (await req.json()) as Partial<{
+      name: string;
+      category: UserCategory;
+      preferredLanguage: LanguageCode;
+      location: string;
+      largeText: boolean;
+      autoSpeak: boolean;
+      continuousListening: boolean;
+      noiseEnvironment: NoiseEnvironment;
+    }>;
 
-  const updated = dbRepo.updateUserProfile(user.id, body);
-  return NextResponse.json({ user: updated });
+    const updated = await dbRepo.updateUserProfile(user.id, body);
+    return NextResponse.json({ user: updated });
+  } catch (err) {
+    if (err instanceof DatabaseServiceError) {
+      return NextResponse.json(
+        { error: err.userMessage, errorCode: err.code },
+        { status: err.statusCode }
+      );
+    }
+    return NextResponse.json(
+      { error: "Could not update profile." },
+      { status: 500 }
+    );
+  }
 }

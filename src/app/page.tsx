@@ -3,7 +3,10 @@ import { getActiveLLMConfig } from "@/lib/ai/llm-provider";
 import { getServerSTTStatus } from "@/lib/ai/stt-provider";
 import { getServerTTSStatus } from "@/lib/ai/tts-provider";
 import { getCurrentUser } from "@/lib/auth/session";
-import { getDatabaseProviderName } from "@/lib/db/database";
+import {
+  getDatabaseProviderName,
+  isDatabaseConfiguredForRuntime,
+} from "@/lib/db/database";
 import { ProviderHealth } from "@/types";
 
 export const dynamic = "force-dynamic";
@@ -17,7 +20,7 @@ export default async function HomePage() {
   const initialHealth: ProviderHealth = {
     database: {
       provider: getDatabaseProviderName(),
-      ready: true,
+      ready: isDatabaseConfiguredForRuntime(),
     },
     llm,
     stt: {

@@ -15,12 +15,17 @@ function getAuthSecret(): string {
   if (cachedSecret) return cachedSecret;
 
   const envSecret = process.env.AUTH_SECRET?.trim();
-  if (envSecret && envSecret.length >= 16) {
+  const isPlaceholder =
+    !envSecret ||
+    envSecret.toLowerCase().includes("replace-with") ||
+    envSecret.toLowerCase().includes("your_");
+
+  if (!isPlaceholder && envSecret.length >= 16) {
     cachedSecret = envSecret;
     return cachedSecret;
   }
 
-  // Persist a local generated secret in ./data/.auth-secret so `next start` works out-of-the-box
+  // Persist a local generated secret in ./data/.auth-secret for local `next start`
   const dataDir = path.join(process.cwd(), "data");
   const secretFile = path.join(dataDir, ".auth-secret");
   try {
@@ -39,6 +44,11 @@ function getAuthSecret(): string {
     cachedSecret = generated;
     return cachedSecret;
   } catch {
+    if (process.env.VERCEL || process.env.NODE_ENV === "production") {
+      console.warn(
+        "[Auth] AUTH_SECRET environment variable is not set; configure a 32+ character AUTH_SECRET in Vercel."
+      );
+    }
     cachedSecret = "awaaz-saathi-local-fallback-secret-key";
     return cachedSecret;
   }
@@ -95,7 +105,7 @@ export async function setSessionCookie(userId: string): Promise<void> {
   cookieStore.set(SESSION_COOKIE, token, {
     httpOnly: true,
     sameSite: "lax",
-    secure: process.env.COOKIE_SECURE === "true",
+    secure: process.env.COOKIE_SECURE === "true" || Boolean(process.env.VERCEL),
     path: "/",
     maxAge: SESSION_MAX_AGE_SECONDS,
   });
@@ -112,5 +122,10 @@ export async function getCurrentUser(): Promise<UserProfile | null> {
   if (!token) return null;
   const payload = verifySessionToken(token);
   if (!payload) return null;
-  return dbRepo.getUserById(payload.uid);
+  try {
+    return await dbRepo.getUserById(payload.uid);
+  } catch (err) {
+    console.error("Failed to load session user:", err instanceof Error ? err.message : err);
+    return null;
+  }
 }

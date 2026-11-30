@@ -39,6 +39,20 @@ export function OnboardingAuthModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const parseResponseJson = async (
+    res: Response
+  ): Promise<{ user?: UserProfile; error?: string }> => {
+    const raw = await res.text();
+    if (!raw) return {};
+    try {
+      return JSON.parse(raw) as { user?: UserProfile; error?: string };
+    } catch {
+      return {
+        error: `Server returned unexpected response (${res.status}).`,
+      };
+    }
+  };
+
   const handleGuestStart = async () => {
     setLoading(true);
     setError(null);
@@ -53,7 +67,7 @@ export function OnboardingAuthModal({
           location: location.trim() || "Ahmedabad",
         }),
       });
-      const data = (await res.json()) as { user?: UserProfile; error?: string };
+      const data = await parseResponseJson(res);
       if (!res.ok || !data.user) {
         setError(data.error || "Could not start guest session.");
       } else {
@@ -90,7 +104,7 @@ export function OnboardingAuthModal({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      const data = (await res.json()) as { user?: UserProfile; error?: string };
+      const data = await parseResponseJson(res);
       if (!res.ok || !data.user) {
         setError(data.error || "Authentication failed.");
       } else {

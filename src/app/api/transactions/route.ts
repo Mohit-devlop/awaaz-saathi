@@ -7,7 +7,7 @@ export async function GET() {
   if (!user) {
     return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   }
-  const transactions = dbRepo.listTransactions(user.id);
+  const transactions = await dbRepo.listTransactions(user.id);
   return NextResponse.json({ transactions });
 }
 
@@ -59,7 +59,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const created = dbRepo.createTransaction(user.id, {
+    const created = await dbRepo.createTransaction(user.id, {
       type: txType,
       amount,
       item,
@@ -69,7 +69,7 @@ export async function POST(req: NextRequest) {
     });
 
     if (body.messageId) {
-      dbRepo.markMessageActionConfirmed(user.id, body.messageId);
+      await dbRepo.markMessageActionConfirmed(user.id, body.messageId);
     }
 
     return NextResponse.json({ transaction: created }, { status: 201 });
@@ -104,7 +104,7 @@ export async function PATCH(req: NextRequest) {
     );
   }
 
-  dbRepo.updateTransactionStatus(user.id, body.id, body.status);
+  await dbRepo.updateTransactionStatus(user.id, body.id, body.status);
   return NextResponse.json({ ok: true });
 }
 
@@ -119,6 +119,6 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ error: "Transaction id required." }, { status: 400 });
   }
 
-  dbRepo.deleteTransaction(user.id, id);
+  await dbRepo.deleteTransaction(user.id, id);
   return NextResponse.json({ ok: true });
 }

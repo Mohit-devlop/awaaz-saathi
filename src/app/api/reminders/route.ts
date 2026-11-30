@@ -7,7 +7,7 @@ export async function GET() {
   if (!user) {
     return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
   }
-  const reminders = dbRepo.listReminders(user.id);
+  const reminders = await dbRepo.listReminders(user.id);
   return NextResponse.json({ reminders });
 }
 
@@ -34,14 +34,14 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Invalid reminder kind." }, { status: 400 });
   }
 
-  const reminder = dbRepo.createReminder(user.id, {
+  const reminder = await dbRepo.createReminder(user.id, {
     title,
     kind,
     dueAt: body.dueAt ?? null,
   });
 
   if (body.messageId) {
-    dbRepo.markMessageActionConfirmed(user.id, body.messageId);
+    await dbRepo.markMessageActionConfirmed(user.id, body.messageId);
   }
 
   return NextResponse.json({ reminder }, { status: 201 });
@@ -58,7 +58,7 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: "id and completed boolean are required." }, { status: 400 });
   }
 
-  dbRepo.toggleReminder(user.id, body.id, body.completed);
+  await dbRepo.toggleReminder(user.id, body.id, body.completed);
   return NextResponse.json({ ok: true });
 }
 
@@ -73,6 +73,6 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ error: "Reminder id required." }, { status: 400 });
   }
 
-  dbRepo.deleteReminder(user.id, id);
+  await dbRepo.deleteReminder(user.id, id);
   return NextResponse.json({ ok: true });
 }

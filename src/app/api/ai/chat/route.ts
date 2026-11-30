@@ -104,19 +104,19 @@ export async function POST(req: NextRequest) {
     // Ensure or create conversation
     let conversationId = body.conversationId;
     if (conversationId) {
-      const owner = dbRepo.getConversationOwner(conversationId);
+      const owner = await dbRepo.getConversationOwner(conversationId);
       if (owner !== user.id) {
         conversationId = undefined;
       }
     }
     if (!conversationId) {
       const title = text ? text.slice(0, 60) : "New Voice Conversation";
-      conversationId = dbRepo.createConversation(user.id, title, moduleContext);
+      conversationId = await dbRepo.createConversation(user.id, title, moduleContext);
     }
 
     // Noise & clarity check for voice inputs
     if (body.isVoiceInput && isSpeechUnclear(text, body.confidence)) {
-      const userMsg = dbRepo.addMessage({
+      const userMsg = await dbRepo.addMessage({
         conversationId,
         role: "user",
         content: text || "[Unclear audio]",
@@ -125,7 +125,7 @@ export async function POST(req: NextRequest) {
         isUnclearSpeech: true,
       });
 
-      const assistantMsg = dbRepo.addMessage({
+      const assistantMsg = await dbRepo.addMessage({
         conversationId,
         role: "assistant",
         content: UNCLEAR_SPEECH_MESSAGE,
@@ -156,7 +156,7 @@ export async function POST(req: NextRequest) {
 
     const detection = detectLanguage(text, langHint);
 
-    const userMsg = dbRepo.addMessage({
+    const userMsg = await dbRepo.addMessage({
       conversationId,
       role: "user",
       content: text,
@@ -188,7 +188,7 @@ export async function POST(req: NextRequest) {
         ? `Live Open-Meteo weather fetched for ${liveWeather.locationName}: ${liveWeather.current.temperature}°C (${liveWeather.current.condition}).\n\n${keyNote}`
         : `${keyNote} You can also open the clearly labelled Hackathon Demo Mode to preview sample conversations.`;
 
-      const assistantMsg = dbRepo.addMessage({
+      const assistantMsg = await dbRepo.addMessage({
         conversationId,
         role: "assistant",
         content: honestMessage,
@@ -208,8 +208,7 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    const history = dbRepo
-      .getMessages(conversationId)
+    const history = (await dbRepo.getMessages(conversationId))
       .slice(0, -1)
       .filter((m) => m.role === "user" || m.role === "assistant")
       .map((m) => ({ role: m.role, content: m.content }));
@@ -226,7 +225,7 @@ export async function POST(req: NextRequest) {
         liveWeather,
       });
 
-      const assistantMsg = dbRepo.addMessage({
+      const assistantMsg = await dbRepo.addMessage({
         conversationId,
         role: "assistant",
         content: aiResult.reply,
@@ -273,7 +272,7 @@ export async function POST(req: NextRequest) {
         ? `Live Open-Meteo weather for ${liveWeather.locationName}: ${liveWeather.current.temperature}°C (${liveWeather.current.condition}).\n\n${baseMsg}`
         : baseMsg;
 
-      const assistantMsg = dbRepo.addMessage({
+      const assistantMsg = await dbRepo.addMessage({
         conversationId,
         role: "assistant",
         content: errorReply,

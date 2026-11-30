@@ -12,6 +12,15 @@ import {
 } from "../ai/gemini-client.ts";
 import { hashPassword, verifyPassword } from "../auth/password.ts";
 import { normalizePendingAction } from "../ai/pending-action.ts";
+import {
+  DatabaseServiceError,
+  dbRepo,
+  getDatabaseProviderName,
+  isDatabaseConfiguredForRuntime,
+  isPostgresConfigured,
+  isSupabaseConfigured,
+  verifyDatabaseConnectivity,
+} from "../db/database.ts";
 
 test("detectLanguage identifies Gujarati script", () => {
   const res = detectLanguage("મને આવતીકાલનું હવામાન જણાવો.");
@@ -194,4 +203,158 @@ test("normalizePendingAction handles string/missing amounts and invalid payloads
     needsClarification: false,
     clarificationPrompt: undefined,
   });
+});
+
+test("database provider detects Vercel serverless missing DB config honestly", async () => {
+  const prevVercel = process.env.VERCEL;
+  const prevDbUrl = process.env.DATABASE_URL;
+  const prevPgUrl = process.env.POSTGRES_URL;
+  const prevUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const prevKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+  try {
+    process.env.VERCEL = "1";
+    delete process.env.DATABASE_URL;
+    delete process.env.POSTGRES_URL;
+    delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+    delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+    assert.equal(isPostgresConfigured(), false);
+    assert.equal(isSupabaseConfigured(), false);
+    assert.equal(getDatabaseProviderName(), "sqlite");
+    assert.equal(isDatabaseConfiguredForRuntime(), false);
+
+    await assert.rejects(
+      () => dbRepo.getUserAuthByEmail("test@example.com"),
+      (err: unknown) =>
+        err instanceof DatabaseServiceError &&
+        err.code === "DB_NOT_CONFIGURED" &&
+        err.statusCode === 503
+    );
+
+    process.env.DATABASE_URL = "postgresql://user:pass@ep-demo.aws.neon.tech/neondb?sslmode=require";
+    assert.equal(isPostgresConfigured(), true);
+    assert.equal(getDatabaseProviderName(), "postgres");
+    assert.equal(isDatabaseConfiguredForRuntime(), true);
+  } finally {
+    if (prevVercel === undefined) delete process.env.VERCEL;
+    else process.env.VERCEL = prevVercel;
+    if (prevDbUrl === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = prevDbUrl;
+    if (prevPgUrl === undefined) delete process.env.POSTGRES_URL;
+    else process.env.POSTGRES_URL = prevPgUrl;
+    if (prevUrl === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+    else process.env.NEXT_PUBLIC_SUPABASE_URL = prevUrl;
+    if (prevKey === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    else process.env.SUPABASE_SERVICE_ROLE_KEY = prevKey;
+  }
+});
+
+test("Supabase backend handles registration, duplicate email, schema missing, auth failure, and unreachable DB", async () => {
+  const prevDbUrl = process.env.DATABASE_URL;
+  const prevPgUrl = process.env.POSTGRES_URL;
+  const prevUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const prevKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const origFetch = globalThis.fetch;
+
+  try {
+    delete process.env.DATABASE_URL;
+    delete process.env.POSTGRES_URL;
+    process.env.NEXT_PUBLIC_SUPABASE_URL = "https://demo-project.supabase.co";
+    process.env.SUPABASE_SERVICE_ROLE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.testkey";
+
+    assert.equal(isSupabaseConfigured(), true);
+    assert.equal(getDatabaseProviderName(), "supabase");
+    assert.equal(isDatabaseConfiguredForRuntime(), true);
+
+    // 1. Successful user creation + lookup
+    globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      const target = String(url);
+      if (target.includes("/rest/v1/users") && init?.method === "POST") {
+        const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+        return new Response(JSON.stringify([body]), {
+          status: 201,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      return new Response(JSON.stringify([]), { status: 200 });
+    }) as typeof fetch;
+
+    const created = await dbRepo.createUser({
+      name: "Mohit Patel",
+      email: "mohit@example.com",
+      passwordHash: hashPassword("Saathi@123"),
+      category: "farmer",
+      preferredLanguage: "gu",
+      location: "Surat",
+    });
+    assert.equal(created.email, "mohit@example.com");
+    assert.equal(created.category, "farmer");
+    assert.equal(created.preferredLanguage, "gu");
+    assert.equal(created.location, "Surat");
+
+    // 2. Duplicate email conflict (23505)
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ code: "23505", message: "duplicate key value" }), {
+        status: 409,
+      })) as typeof fetch;
+
+    await assert.rejects(
+      () =>
+        dbRepo.createUser({
+          name: "Mohit",
+          email: "mohit@example.com",
+          passwordHash: hashPassword("Saathi@123"),
+        }),
+      (err: unknown) =>
+        err instanceof DatabaseServiceError &&
+        err.code === "DUPLICATE_EMAIL" &&
+        err.statusCode === 409
+    );
+
+    // 3. Missing schema (PGRST205)
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ code: "PGRST205", message: "Could not find the table" }), {
+        status: 404,
+      })) as typeof fetch;
+
+    const schemaCheck = await verifyDatabaseConnectivity();
+    assert.equal(schemaCheck.ready, false);
+    assert.ok(schemaCheck.error?.includes("supabase/schema.sql"));
+
+    // 4. Invalid service role key (401)
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ message: "Invalid API key" }), { status: 401 })) as typeof fetch;
+
+    await assert.rejects(
+      () => dbRepo.getUserAuthByEmail("mohit@example.com"),
+      (err: unknown) =>
+        err instanceof DatabaseServiceError &&
+        err.code === "DB_AUTH_FAILED" &&
+        err.statusCode === 503
+    );
+
+    // 5. Network failure
+    globalThis.fetch = (async () => {
+      throw new Error("fetch failed ENOTFOUND");
+    }) as typeof fetch;
+
+    await assert.rejects(
+      () => dbRepo.getUserAuthByEmail("mohit@example.com"),
+      (err: unknown) =>
+        err instanceof DatabaseServiceError &&
+        err.code === "DB_UNREACHABLE" &&
+        err.statusCode === 503
+    );
+  } finally {
+    globalThis.fetch = origFetch;
+    if (prevDbUrl === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = prevDbUrl;
+    if (prevPgUrl === undefined) delete process.env.POSTGRES_URL;
+    else process.env.POSTGRES_URL = prevPgUrl;
+    if (prevUrl === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+    else process.env.NEXT_PUBLIC_SUPABASE_URL = prevUrl;
+    if (prevKey === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+    else process.env.SUPABASE_SERVICE_ROLE_KEY = prevKey;
+  }
 });

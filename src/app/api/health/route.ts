@@ -1,19 +1,31 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { getActiveLLMConfig } from "@/lib/ai/llm-provider";
 import { getServerSTTStatus } from "@/lib/ai/stt-provider";
 import { getServerTTSStatus } from "@/lib/ai/tts-provider";
-import { getDatabaseProviderName } from "@/lib/db/database";
+import {
+  getDatabaseProviderName,
+  isDatabaseConfiguredForRuntime,
+  verifyDatabaseConnectivity,
+} from "@/lib/db/database";
 import { ProviderHealth } from "@/types";
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   const llm = getActiveLLMConfig();
   const stt = getServerSTTStatus();
   const tts = getServerTTSStatus();
+  const verifyDb = req.nextUrl.searchParams.get("verifyDb") === "true";
+
+  const dbStatus = verifyDb
+    ? await verifyDatabaseConnectivity()
+    : {
+        provider: getDatabaseProviderName(),
+        ready: isDatabaseConfiguredForRuntime(),
+      };
 
   const health: ProviderHealth = {
     database: {
-      provider: getDatabaseProviderName(),
-      ready: true,
+      provider: dbStatus.provider,
+      ready: dbStatus.ready,
     },
     llm,
     stt: {
@@ -36,5 +48,8 @@ export async function GET() {
     },
   };
 
-  return NextResponse.json(health);
+  return NextResponse.json({
+    ...health,
+    ...(dbStatus.error ? { databaseError: dbStatus.error } : {}),
+  });
 }

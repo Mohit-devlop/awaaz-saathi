@@ -182,7 +182,7 @@ export interface MandiResult {
 
 export interface ProviderHealth {
   database: {
-    provider: "sqlite" | "supabase";
+    provider: "sqlite" | "supabase" | "postgres";
     ready: boolean;
   };
   llm: {

@@ -1,23 +1,53 @@
 import { NextRequest, NextResponse } from "next/server";
 import { hashPassword, setSessionCookie } from "@/lib/auth/session";
-import { dbRepo } from "@/lib/db/database";
+import { SUPPORTED_LANGUAGES } from "@/lib/constants/languages";
+import { DatabaseServiceError, dbRepo } from "@/lib/db/database";
 import { LanguageCode, UserCategory } from "@/types";
 
-export async function POST(req: NextRequest) {
-  try {
-    const body = (await req.json()) as {
-      name?: string;
-      email?: string;
-      phone?: string;
-      password?: string;
-      category?: UserCategory;
-      preferredLanguage?: LanguageCode;
-      location?: string;
-    };
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const ALLOWED_CATEGORIES = new Set<UserCategory>([
+  "farmer",
+  "shopkeeper",
+  "senior",
+  "citizen",
+]);
+const ALLOWED_LANGUAGES = new Set<LanguageCode>(
+  SUPPORTED_LANGUAGES.map((l) => l.code)
+);
 
+export async function POST(req: NextRequest) {
+  let body: {
+    name?: string;
+    email?: string;
+    phone?: string;
+    password?: string;
+    category?: UserCategory;
+    preferredLanguage?: LanguageCode;
+    location?: string;
+  };
+
+  try {
+    body = (await req.json()) as typeof body;
+  } catch {
+    return NextResponse.json(
+      { error: "Invalid registration request payload." },
+      { status: 400 }
+    );
+  }
+
+  try {
     const name = body.name?.trim() || "";
     const email = body.email?.trim().toLowerCase() || "";
     const password = body.password || "";
+    const category: UserCategory =
+      body.category && ALLOWED_CATEGORIES.has(body.category)
+        ? body.category
+        : "citizen";
+    const preferredLanguage: LanguageCode =
+      body.preferredLanguage && ALLOWED_LANGUAGES.has(body.preferredLanguage)
+        ? body.preferredLanguage
+        : "auto";
+    const location = body.location?.trim() || "Ahmedabad";
 
     if (name.length < 2) {
       return NextResponse.json(
@@ -25,20 +55,20 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
-    if (!email || !email.includes("@")) {
+    if (!EMAIL_REGEX.test(email)) {
       return NextResponse.json(
         { error: "Please enter a valid email address." },
         { status: 400 }
       );
     }
-    if (password.length < 6) {
+    if (password.trim().length < 6) {
       return NextResponse.json(
         { error: "Password must be at least 6 characters long." },
         { status: 400 }
       );
     }
 
-    const existing = dbRepo.getUserAuthByEmail(email);
+    const existing = await dbRepo.getUserAuthByEmail(email);
     if (existing) {
       return NextResponse.json(
         { error: "An account with this email already exists. Please sign in." },
@@ -46,21 +76,31 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const user = dbRepo.createUser({
+    const user = await dbRepo.createUser({
       name,
       email,
-      phone: body.phone ?? null,
+      phone: body.phone?.trim() || null,
       passwordHash: hashPassword(password),
       isGuest: false,
-      category: body.category ?? "citizen",
-      preferredLanguage: body.preferredLanguage ?? "auto",
-      location: body.location ?? "Ahmedabad",
+      category,
+      preferredLanguage,
+      location,
     });
 
     await setSessionCookie(user.id);
     return NextResponse.json({ user }, { status: 201 });
   } catch (err) {
-    console.error("Register error:", err);
-    return NextResponse.json({ error: "Registration failed." }, { status: 500 });
+    if (err instanceof DatabaseServiceError) {
+      console.error(`Register DB error [${err.code}]:`, err.message);
+      return NextResponse.json(
+        { error: err.userMessage, errorCode: err.code },
+        { status: err.statusCode }
+      );
+    }
+    console.error("Register error:", err instanceof Error ? err.message : err);
+    return NextResponse.json(
+      { error: "Registration failed due to a server error. Please try again." },
+      { status: 500 }
+    );
   }
 }

@@ -5,6 +5,7 @@ import {
   getGeminiStatus,
   isPlaceholderKey,
 } from "@/lib/ai/gemini-client";
+import { formatCurrentIstContext } from "@/lib/ai/date-context";
 import { LanguageDetectionResult } from "@/lib/ai/language-detector";
 import { normalizePendingAction } from "@/lib/ai/pending-action";
 import {
@@ -100,12 +101,15 @@ function buildSystemPrompt(input: LLMGenerationInput): string {
         .join(" | ")}`
     : "";
 
-  return `You are **Awaaz Saathi**, India's friendly, respectful, voice-first AI assistant.
+  const currentIst = formatCurrentIstContext();
+
+  return `You are **Awaaz Saathi**, India's friendly, respectful, voice-first AI assistant, developed by Mohit Sadhu.
+CURRENT DATE & TIME (IST): ${currentIst}
 Profile: ${input.userCategory} | Module: ${input.moduleContext} | Preferred Lang: ${input.preferredLanguage} | Detected: ${input.detection.detectedLanguages.join(", ")} | City: ${input.userLocation}
 
 RULES:
 1. Reply concisely & naturally (ideal for voice playback) in Gujarati, Hindi, English, Hinglish, Marathi, Tamil, Telugu, Bengali, or the user's requested/spoken language.
-2. Explain complex topics simply. Remember context and ask follow-up questions if needed. Never fabricate facts, prices, or dosages.
+2. Explain complex topics simply. Remember context and ask follow-up questions if needed. Never fabricate facts, prices, or dosages. Always use the CURRENT DATE & TIME (IST) above when answering today's day/var, date, time, or tomorrow.
 3. Crop disease: ask follow-up questions and advise local KVK verification before chemicals.
 4. Business sales/expenses/orders or reminders: NEVER guess amounts/dates; emit pendingAction (needsClarification=true if missing).
 ${schemesSection}
@@ -114,6 +118,19 @@ ${weatherSection}
 RETURN STRICT JSON ONLY:
 {"reply":"string","detectedLanguage":"string","ttsBcp47":"hi-IN|gu-IN|en-IN|mr-IN|ta-IN|te-IN|bn-IN|kn-IN|pa-IN|ml-IN","pendingAction":null|{"type":"transaction","transactionType":"sale|expense|order","amount":number|null,"item":"string","customerName":"string?","notes":"string?","needsClarification":boolean,"clarificationPrompt":"string?"}|{"type":"reminder","title":"string","dueAt":"string|null","category":"reminder|task","needsClarification":boolean,"clarificationPrompt":"string?"}}`;
 }
+
+const VALID_TTS_BCP47 = new Set([
+  "hi-IN",
+  "gu-IN",
+  "en-IN",
+  "mr-IN",
+  "ta-IN",
+  "te-IN",
+  "bn-IN",
+  "kn-IN",
+  "pa-IN",
+  "ml-IN",
+]);
 
 function safeParseLLMJson(
   rawText: string,
@@ -127,29 +144,52 @@ function safeParseLLMJson(
     .replace(/\s*```$/i, "")
     .trim();
 
-  try {
-    const parsed = JSON.parse(cleaned) as Record<string, unknown>;
+  const tryParseObject = (candidate: string): Record<string, unknown> | null => {
+    try {
+      const parsed = JSON.parse(candidate) as unknown;
+      if (Array.isArray(parsed) && parsed[0] && typeof parsed[0] === "object") {
+        return parsed[0] as Record<string, unknown>;
+      }
+      if (parsed && typeof parsed === "object") {
+        return parsed as Record<string, unknown>;
+      }
+    } catch {
+      // ignore
+    }
+    return null;
+  };
+
+  let parsed = tryParseObject(cleaned);
+  if (!parsed) {
+    const firstBrace = cleaned.indexOf("{");
+    const lastBrace = cleaned.lastIndexOf("}");
+    if (firstBrace !== -1 && lastBrace > firstBrace) {
+      parsed = tryParseObject(cleaned.slice(firstBrace, lastBrace + 1));
+    }
+  }
+
+  if (parsed) {
+    const rawTts = typeof parsed.ttsBcp47 === "string" ? parsed.ttsBcp47.trim() : "";
     return {
       reply:
         typeof parsed.reply === "string" && parsed.reply.trim()
           ? parsed.reply.trim()
           : rawText.trim(),
       detectedLanguage:
-        typeof parsed.detectedLanguage === "string"
-          ? parsed.detectedLanguage
+        typeof parsed.detectedLanguage === "string" && parsed.detectedLanguage.trim()
+          ? parsed.detectedLanguage.trim()
           : fallbackLang,
-      ttsBcp47:
-        typeof parsed.ttsBcp47 === "string" ? parsed.ttsBcp47 : fallbackBcp47,
+      ttsBcp47: VALID_TTS_BCP47.has(rawTts) ? rawTts : fallbackBcp47,
       pendingAction: normalizePendingAction(parsed.pendingAction),
     };
-  } catch {
-    return {
-      reply: rawText.trim(),
-      detectedLanguage: fallbackLang,
-      ttsBcp47: fallbackBcp47,
-      pendingAction: null,
-    };
   }
+
+  return {
+    reply: rawText.trim(),
+    detectedLanguage: fallbackLang,
+    ttsBcp47: fallbackBcp47,
+    pendingAction: null,
+  };
 }
 
 export async function generateAssistantResponse(

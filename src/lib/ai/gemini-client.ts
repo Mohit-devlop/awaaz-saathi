@@ -5,12 +5,15 @@ export const DEFAULT_GEMINI_MODEL = "gemini-3.1-flash-lite";
 /**
  * All models in this list were verified live against the Gemini API
  * (supporting generateContent with low-latency flash responses).
+ * Ordered with the fastest verified flash-lite models first so failover
+ * completes well within serverless and mobile network timeouts.
  */
 export const VERIFIED_BACKUP_MODELS = [
   "gemini-3.1-flash-lite",
-  "gemini-3.5-flash",
-  "gemini-3.6-flash",
   "gemini-3.5-flash-lite",
+  "gemini-3.5-flash",
+  "gemini-3.7-flash",
+  "gemini-3.8-flash",
 ] as const;
 
 export const BUSY_FALLBACK_MESSAGE =
@@ -339,19 +342,19 @@ export async function executeWithRetryAndBackup(options: {
 }> {
   const sleepImpl = options.sleepFn ?? sleep;
   const primaryModel = options.models[0];
-  const maxRetries = options.maxRetriesPerModel ?? 2; // initial + up to 2 retries on primary, then backup models
+  const maxRetries = options.maxRetriesPerModel ?? 1; // initial + 1 fast retry on primary, then immediate backup failover
   let lastError: unknown;
 
   for (let mIdx = 0; mIdx < options.models.length; mIdx++) {
     const model = options.models[mIdx];
     const isPrimary = mIdx === 0;
-    const attemptsForThisModel = isPrimary ? maxRetries + 1 : 2;
+    const attemptsForThisModel = isPrimary ? maxRetries + 1 : 1;
 
     for (let attempt = 0; attempt < attemptsForThisModel; attempt++) {
       const controller = new AbortController();
       const timeout = setTimeout(
         () => controller.abort(),
-        options.timeoutMs ?? 12000
+        options.timeoutMs ?? 8000
       );
 
       try {
@@ -468,13 +471,31 @@ export async function generateWithGeminiSDK(params: {
   }
 
   const { ai, models } = getClient();
+  const normalizedHistory: { role: "user" | "model"; parts: { text: string }[] }[] = [];
+  for (const m of params.history) {
+    if (m.role !== "user" && m.role !== "assistant") continue;
+    const text = m.content?.trim();
+    if (!text) continue;
+    const role = m.role === "assistant" ? ("model" as const) : ("user" as const);
+    // Gemini requires history to start with a user turn and alternate user/model roles
+    if (normalizedHistory.length === 0 && role === "model") continue;
+    const prev = normalizedHistory[normalizedHistory.length - 1];
+    if (prev && prev.role === role) {
+      prev.parts[0].text = `${prev.parts[0].text}\n${text}`;
+    } else {
+      normalizedHistory.push({ role, parts: [{ text }] });
+    }
+  }
+  // Ensure the final turn before the new user message is a model turn (or empty)
+  if (
+    normalizedHistory.length > 0 &&
+    normalizedHistory[normalizedHistory.length - 1].role === "user"
+  ) {
+    normalizedHistory.pop();
+  }
+
   const contents = [
-    ...params.history
-      .filter((m) => m.role === "user" || m.role === "assistant")
-      .map((m) => ({
-        role: m.role === "assistant" ? ("model" as const) : ("user" as const),
-        parts: [{ text: m.content }],
-      })),
+    ...normalizedHistory,
     {
       role: "user" as const,
       parts: [{ text: params.userMessage }],
@@ -485,12 +506,13 @@ export async function generateWithGeminiSDK(params: {
   try {
     return await executeWithRetryAndBackup({
       models,
-      timeoutMs: params.timeoutMs ?? 12000,
-      maxRetriesPerModel: 2,
+      timeoutMs: params.timeoutMs ?? 8000,
+      maxRetriesPerModel: 1,
       invoker: async ({ model, abortSignal }) => {
-        const thinkingLevel = model.includes("3.8")
-          ? ThinkingLevel.LOW
-          : ThinkingLevel.MINIMAL;
+        // Only flash-lite Gemini 3 models support ThinkingLevel.MINIMAL; others require LOW+
+        const thinkingLevel = model.includes("flash-lite")
+          ? ThinkingLevel.MINIMAL
+          : ThinkingLevel.LOW;
         const response = await ai.models.generateContent({
           model,
           contents,
@@ -520,9 +542,12 @@ export async function transcribeAudioWithGeminiSDK(params: {
   languageHint?: string;
 }): Promise<{ transcript: string; model: string }> {
   const { ai, models } = getClient();
+  // Gemini inlineData rejects codec parameters such as "audio/webm;codecs=opus"
+  const cleanMimeType =
+    (params.mimeType || "audio/webm").split(";")[0].trim() || "audio/webm";
   const res = await executeWithRetryAndBackup({
     models,
-    timeoutMs: 14000,
+    timeoutMs: 12000,
     maxRetriesPerModel: 1,
     invoker: async ({ model, abortSignal }) => {
       const response = await ai.models.generateContent({
@@ -538,7 +563,7 @@ export async function transcribeAudioWithGeminiSDK(params: {
               },
               {
                 inlineData: {
-                  mimeType: params.mimeType || "audio/webm",
+                  mimeType: cleanMimeType,
                   data: params.base64Audio,
                 },
               },
@@ -592,7 +617,7 @@ export async function verifyGeminiConnection(forceRefresh = false): Promise<{
       systemPrompt: "Reply with OK.",
       history: [],
       userMessage: "Ping",
-      timeoutMs: 10000,
+      timeoutMs: 8000,
     });
     const message = `Google Gemini SDK (${res.model}) connected and verified.`;
     cachedVerify = {
@@ -603,6 +628,8 @@ export async function verifyGeminiConnection(forceRefresh = false): Promise<{
     };
     return { ok: true, model: res.model, message };
   } catch (err) {
+    // Do not poison subsequent real user chat requests with a 15s cooldown from a background health ping
+    quotaCooldownUntil = 0;
     const classified = classifyGeminiError(err);
     return {
       ok: false,

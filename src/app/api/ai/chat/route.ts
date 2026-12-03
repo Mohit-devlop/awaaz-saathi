@@ -165,12 +165,15 @@ export async function POST(req: NextRequest) {
       moduleContext,
     });
 
-    // Optional live weather context when query relates to weather
+    // Optional live weather context when query relates to weather (bounded so chat never stalls)
     let liveWeather: WeatherResult | null = null;
     if (WEATHER_KEYWORDS.test(text)) {
       const targetCity = extractWeatherCity(text, user.location);
       try {
-        liveWeather = await fetchLiveIndianWeather(targetCity);
+        liveWeather = await Promise.race([
+          fetchLiveIndianWeather(targetCity),
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), 4000)),
+        ]);
       } catch (wxErr) {
         console.warn("Weather fetch skipped:", wxErr);
       }
@@ -210,7 +213,12 @@ export async function POST(req: NextRequest) {
 
     const history = (await dbRepo.getMessages(conversationId))
       .slice(0, -1)
-      .filter((m) => m.role === "user" || m.role === "assistant")
+      .filter(
+        (m) =>
+          (m.role === "user" || m.role === "assistant") &&
+          m.sourceLabel !== "Setup Required" &&
+          !m.isUnclearSpeech
+      )
       .map((m) => ({ role: m.role, content: m.content }));
 
     try {

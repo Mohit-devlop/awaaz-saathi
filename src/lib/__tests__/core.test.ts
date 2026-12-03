@@ -12,6 +12,7 @@ import {
 } from "../ai/gemini-client.ts";
 import { hashPassword, verifyPassword } from "../auth/password.ts";
 import { normalizePendingAction } from "../ai/pending-action.ts";
+import { formatCurrentIstContext } from "../ai/date-context.ts";
 import {
   DatabaseServiceError,
   dbRepo,
@@ -373,4 +374,14 @@ test("normalizePostgresConnectionString escapes @ inside password without breaki
     ),
     "postgresql://postgres.ref:My%40Pass@aws-1.pooler.supabase.com:6543/postgres"
   );
+});
+
+test("formatCurrentIstContext returns accurate IST weekday in English, Hindi, and Gujarati", () => {
+  // 2026-12-03T08:03:00+05:30 is Thursday (Guruvar)
+  const thursday = new Date("2026-12-03T08:03:00+05:30");
+  const formatted = formatCurrentIstContext(thursday);
+  assert.ok(formatted.includes("Thursday"));
+  assert.ok(formatted.includes("3 December 2026"));
+  assert.ok(formatted.includes("ગુરુવાર"));
+  assert.ok(formatted.includes("गुरुवार"));
 });

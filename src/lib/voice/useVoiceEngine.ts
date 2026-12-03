@@ -162,6 +162,13 @@ export function useVoiceEngine(options: VoiceEngineOptions) {
   }, [stopAudioVisuals]);
 
   const startWaveformAnalyser = useCallback(async () => {
+    if (
+      typeof navigator === "undefined" ||
+      !navigator.mediaDevices ||
+      typeof navigator.mediaDevices.getUserMedia !== "function"
+    ) {
+      throw new Error("SECURE_CONTEXT_REQUIRED");
+    }
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: {
         echoCancellation: true,
@@ -238,11 +245,21 @@ export function useVoiceEngine(options: VoiceEngineOptions) {
 
       setPhase("processing");
       try {
+        const ext = blob.type.includes("mp4")
+          ? "mp4"
+          : blob.type.includes("ogg")
+          ? "ogg"
+          : blob.type.includes("wav")
+          ? "wav"
+          : "webm";
         const fd = new FormData();
-        fd.append("audio", blob, "speech.webm");
+        fd.append("audio", blob, `speech.${ext}`);
         fd.append("language", langBcp47);
         const res = await fetch("/api/ai/stt", { method: "POST", body: fd });
-        const data = (await res.json()) as { transcript?: string; error?: string };
+        const data = (await res.json().catch(() => ({}))) as {
+          transcript?: string;
+          error?: string;
+        };
         if (res.ok && data.transcript?.trim()) {
           optionsRef.current.onFinalTranscript(data.transcript.trim(), 0.9);
           return true;
@@ -329,7 +346,7 @@ export function useVoiceEngine(options: VoiceEngineOptions) {
         stopAudioVisuals();
         setPhase("idle");
         optionsRef.current.onError?.(
-          "This browser does not support Web Speech Recognition. Open http://localhost:3005 in Google Chrome or Microsoft Edge, or add GEMINI_API_KEY / OPENAI_API_KEY in .env.local for server-side audio transcription."
+          "This browser does not support Web Speech Recognition. Use Google Chrome / Microsoft Edge on HTTPS, or type your question below."
         );
         return;
       }
@@ -453,7 +470,7 @@ export function useVoiceEngine(options: VoiceEngineOptions) {
           setPermission("denied");
           setPhase("idle");
           optionsRef.current.onError?.(
-            "Microphone or speech service permission was blocked. Please open http://localhost:3005 in Google Chrome or Edge and allow microphone access."
+            "Microphone permission was blocked. Please allow microphone access in your browser site settings and try again."
           );
         } else if (event.error === "network") {
           discardOnEndRef.current = true;
@@ -463,7 +480,7 @@ export function useVoiceEngine(options: VoiceEngineOptions) {
           if (!usedServer) {
             setPhase("idle");
             optionsRef.current.onError?.(
-              "Browser speech-to-text could not reach Google's speech endpoint ('network' error). Open http://localhost:3005 in Google Chrome with internet access, OR add GEMINI_API_KEY / OPENAI_API_KEY to .env.local for direct multilingual server transcription."
+              "Speech-to-text could not reach the recognition service. Check your internet connection or type your question below."
             );
           }
         } else if (event.error === "no-speech") {
@@ -480,8 +497,8 @@ export function useVoiceEngine(options: VoiceEngineOptions) {
               setPhase("idle");
               optionsRef.current.onError?.(
                 micHadSignalRef.current
-                  ? "Your microphone heard audio, but browser Speech-to-Text returned empty text. Try tapping your exact spoken language pill above (e.g. ગુજરાતી, हिन्दी, English) and speak clearly."
-                  : "No microphone audio detected. Check your Windows microphone input device / mute switch and try again."
+                  ? "Your microphone heard audio, but Speech-to-Text returned empty text. Try tapping your exact spoken language pill above (e.g. ગુજરાતી, हिन्दी, English) and speak clearly."
+                  : "No microphone audio detected. Check your device microphone / mute switch and try again."
               );
             }
           }
@@ -576,11 +593,17 @@ export function useVoiceEngine(options: VoiceEngineOptions) {
     let stream: MediaStream | null = null;
     try {
       stream = await startWaveformAnalyser();
-    } catch {
-      setPermission("denied");
+    } catch (err) {
+      const isHttpsError =
+        err instanceof Error && err.message === "SECURE_CONTEXT_REQUIRED";
+      if (!isHttpsError) {
+        setPermission("denied");
+      }
       setPhase("idle");
       optionsRef.current.onError?.(
-        "Microphone permission was denied or no microphone device was found. Allow microphone access in your browser address bar or type your question below."
+        isHttpsError
+          ? "Mobile browsers require HTTPS (or localhost) to access the microphone. Use the live HTTPS link or type your question below."
+          : "Microphone permission was denied or no microphone device was found. Allow microphone access in your browser settings or type your question below."
       );
       return;
     }

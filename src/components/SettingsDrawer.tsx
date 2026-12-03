@@ -59,7 +59,7 @@ export function SettingsDrawer({
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/50 backdrop-blur-xs">
-      <div className="flex h-full w-full max-w-md flex-col overflow-y-auto bg-white p-6 shadow-2xl dark:bg-[#0D1B36]">
+      <div className="flex h-full w-full max-w-md flex-col overflow-y-auto bg-white p-5 pb-[calc(1.5rem+env(safe-area-inset-bottom))] shadow-2xl sm:p-6 dark:bg-[#0D1B36]">
         <div className="flex items-center justify-between border-b border-slate-200 pb-4 dark:border-white/10">
           <div>
             <h2 className="text-lg font-bold text-slate-900 dark:text-white">
@@ -305,6 +305,23 @@ export function SettingsDrawer({
               <LogOut className="h-4 w-4" />
               Sign Out / Switch User Category
             </button>
+          </div>
+
+          {/* Developer Credit */}
+          <div className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-3 dark:border-white/10 dark:bg-[#081226]">
+            <img
+              src="/mohit-sadhu.jpg"
+              alt="Mohit Sadhu"
+              className="h-11 w-11 shrink-0 rounded-full object-cover object-top ring-2 ring-orange-500/70"
+            />
+            <div>
+              <div className="text-[10px] font-bold uppercase tracking-wider text-orange-600 dark:text-orange-400">
+                Developed by
+              </div>
+              <div className="text-sm font-bold text-slate-900 dark:text-white">
+                Mohit Sadhu
+              </div>
+            </div>
           </div>
         </div>
       </div>

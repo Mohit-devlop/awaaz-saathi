@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { classifyGeminiError, GeminiServiceError } from "@/lib/ai/gemini-client";
 import { getServerSTTStatus, transcribeAudioWithServerSTT } from "@/lib/ai/stt-provider";
 import { getCurrentUser } from "@/lib/auth/session";
 
@@ -35,10 +36,17 @@ export async function POST(req: NextRequest) {
     );
     return NextResponse.json({ configured: true, ...result });
   } catch (err) {
-    console.error("Server STT error:", err);
+    if (err instanceof GeminiServiceError) {
+      return NextResponse.json(
+        { error: err.userFriendlyMessage, errorCode: err.code },
+        { status: err.statusCode }
+      );
+    }
+    const classified = classifyGeminiError(err);
+    console.error("Server STT error:", classified.message);
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Transcription failed." },
-      { status: 500 }
+      { error: classified.userFriendlyMessage, errorCode: classified.code },
+      { status: classified.statusCode }
     );
   }
 }

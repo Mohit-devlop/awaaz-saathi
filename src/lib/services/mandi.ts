@@ -111,7 +111,7 @@ export async function fetchMandiPrices(options: {
 
   const res = await fetch(
     `https://api.data.gov.in/resource/${AGMARKNET_RESOURCE_ID}?${params.toString()}`,
-    { next: { revalidate: 1800 } }
+    { next: { revalidate: 1800 }, signal: AbortSignal.timeout(7000) }
   );
 
   if (!res.ok) {

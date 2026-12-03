@@ -29,6 +29,25 @@ body {
   color: var(--text-primary);
   font-family: var(--font-sans), "Noto Sans Devanagari", "Noto Sans Gujarati", system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  overflow-x: hidden;
+}
+
+button,
+a,
+input,
+select,
+textarea {
+  touch-action: manipulation;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }
 
 @keyframes pulseRing {
@@ -51,12 +70,12 @@ body {
 }
 
 .glass-panel {
-  background: rgba(255, 255, 255, 0.82);
+  background: rgba(255, 255, 255, 0.86);
   backdrop-filter: blur(14px);
 }
 
 .dark .glass-panel {
-  background: rgba(13, 27, 54, 0.8);
+  background: rgba(13, 27, 54, 0.86);
   backdrop-filter: blur(14px);
 }
 

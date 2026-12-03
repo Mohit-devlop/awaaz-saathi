@@ -41,7 +41,7 @@ export function BrandLogo({ compact = false }: { compact?: boolean }) {
               AI
             </span>
           </div>
-          <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+          <p className="hidden sm:block text-[11px] font-medium text-slate-500 dark:text-slate-400">
             Your Voice. Your Language. Your Digital Future.
           </p>
         </div>

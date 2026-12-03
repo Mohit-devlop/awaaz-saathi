@@ -186,21 +186,31 @@ export function AwaazSaathiApp({
         if (!aiVerifyCheckedRef.current) {
           aiVerifyCheckedRef.current = true;
           if (hData.llm.configured && hData.llm.provider === "gemini") {
-            const vRes = await fetch("/api/ai/gemini?verify=true");
-            const vData = (await vRes.json()) as {
-              verified?: boolean;
-              activeModel?: string;
-              model?: string;
-              message?: string;
-              errorCode?: string | null;
-            };
-            setAiVerify({
-              checked: true,
-              verified: Boolean(vData.verified),
-              model: vData.activeModel || vData.model,
-              message: vData.message,
-              errorCode: vData.errorCode ?? null,
-            });
+            try {
+              const vRes = await fetch("/api/ai/gemini?verify=true");
+              const vText = await vRes.text();
+              const vData = (vText ? JSON.parse(vText) : {}) as {
+                verified?: boolean;
+                activeModel?: string;
+                model?: string;
+                message?: string;
+                errorCode?: string | null;
+              };
+              setAiVerify({
+                checked: true,
+                verified: Boolean(vData.verified),
+                model: vData.activeModel || vData.model,
+                message: vData.message,
+                errorCode: vData.errorCode ?? null,
+              });
+            } catch {
+              setAiVerify({
+                checked: true,
+                verified: false,
+                errorCode: "NETWORK_ERROR",
+                message: "Could not verify Gemini connectivity right now.",
+              });
+            }
           } else if (hData.llm.configured) {
             setAiVerify({
               checked: true,
@@ -298,21 +308,38 @@ export function AwaazSaathiApp({
           }),
         });
 
-        const data = (await res.json()) as {
+        const rawBody = await res.text();
+        let data: {
           conversationId?: string;
           userMessage?: ChatMessage;
           assistantMessage?: ChatMessage;
           liveWeather?: WeatherResult | null;
           ttsBcp47?: string;
           backupModelNotice?: string | null;
+          provider?: { model?: string };
           errorCode?: string;
           error?: string;
-        };
+        } = {};
+        if (rawBody) {
+          try {
+            data = JSON.parse(rawBody) as typeof data;
+          } catch {
+            data = { error: `Unexpected server response (${res.status}).` };
+          }
+        }
 
         if (!res.ok) {
           setVoiceError(data.error || "Could not get AI response.");
           voice.setPhase("idle");
           return;
+        }
+
+        if (!data.error && health.llm.configured) {
+          setAiVerify({
+            checked: true,
+            verified: true,
+            model: data.provider?.model || health.llm.model || undefined,
+          });
         }
 
         if (data.backupModelNotice) {
@@ -363,7 +390,7 @@ export function AwaazSaathiApp({
         isSendingRef.current = false;
       }
     },
-    [activeConversationId, activeModule, refreshData, user, voice]
+    [activeConversationId, activeModule, health.llm.configured, health.llm.model, refreshData, user, voice]
   );
 
   sendMessageRef.current = sendMessage;
@@ -437,12 +464,12 @@ export function AwaazSaathiApp({
 
       {/* Top Navigation Header */}
       <header className="sticky top-0 z-30 border-b border-slate-200/80 glass-panel dark:border-white/10 no-print">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-3">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-3 py-2.5 sm:gap-3 sm:px-6 sm:py-3">
+          <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="rounded-xl p-2 text-slate-600 hover:bg-slate-100 lg:hidden dark:text-slate-300 dark:hover:bg-white/10"
+              className="flex h-10 w-10 items-center justify-center rounded-xl text-slate-600 hover:bg-slate-100 lg:hidden dark:text-slate-300 dark:hover:bg-white/10"
               aria-label="Toggle navigation menu"
             >
               {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
@@ -450,7 +477,7 @@ export function AwaazSaathiApp({
             <BrandLogo />
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-3">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
             {!isOnline && (
               <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/15 px-2.5 py-1 text-[11px] font-bold text-rose-600 dark:text-rose-300">
                 <WifiOff className="h-3.5 w-3.5" /> Offline
@@ -525,7 +552,7 @@ export function AwaazSaathiApp({
       </header>
 
       {/* Main Layout */}
-      <div className="mx-auto grid max-w-7xl grid-cols-1 gap-6 px-4 py-6 sm:px-6 lg:grid-cols-12">
+      <div className="mx-auto grid max-w-7xl grid-cols-1 gap-4 px-3 py-4 pb-24 sm:gap-6 sm:px-6 sm:py-6 lg:grid-cols-12 lg:pb-6">
         {/* Sidebar: Modules + Recent Conversations */}
         <aside
           className={`${
@@ -623,7 +650,7 @@ export function AwaazSaathiApp({
                         }
                         await refreshData();
                       }}
-                      className="opacity-0 group-hover:opacity-100 text-slate-400 hover:text-red-500"
+                      className="p-1.5 opacity-75 sm:opacity-0 sm:group-hover:opacity-100 text-slate-400 hover:text-red-500"
                       aria-label="Delete conversation"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
@@ -655,6 +682,26 @@ export function AwaazSaathiApp({
               </button>
             </div>
           )}
+
+          {/* Developer Credit Card */}
+          <div className="flex items-center gap-3 rounded-3xl border border-slate-200 bg-white p-3.5 shadow-sm dark:border-white/10 dark:bg-[#0D1B36]">
+            <img
+              src="/mohit-sadhu.jpg"
+              alt="Mohit Sadhu"
+              className="h-12 w-12 shrink-0 rounded-full object-cover object-top ring-2 ring-orange-500/70"
+            />
+            <div className="min-w-0">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-orange-600 dark:text-orange-400">
+                Developed by
+              </div>
+              <div className="truncate text-sm font-bold text-slate-900 dark:text-white">
+                Mohit Sadhu
+              </div>
+              <div className="truncate text-[11px] text-slate-500 dark:text-slate-400">
+                Creator • Awaaz Saathi
+              </div>
+            </div>
+          </div>
         </aside>
 
         {/* Main Workspace */}
@@ -722,25 +769,25 @@ export function AwaazSaathiApp({
           {activeModule === "assistant" && (
             <>
               {/* Hero Voice Interaction Hub */}
-              <section className="relative overflow-hidden rounded-3xl border border-slate-200/80 bg-gradient-to-br from-[#08152E] via-[#0D2147] to-[#08152E] p-6 text-white shadow-xl sm:p-8">
+              <section className="relative overflow-hidden rounded-3xl border border-slate-200/80 bg-gradient-to-br from-[#08152E] via-[#0D2147] to-[#08152E] p-4 text-white shadow-xl sm:p-8">
                 <div className="pointer-events-none absolute -right-20 -top-20 h-64 w-64 rounded-full bg-orange-500/15 blur-3xl" />
                 <div className="pointer-events-none absolute -bottom-20 -left-20 h-64 w-64 rounded-full bg-emerald-500/15 blur-3xl" />
 
                 <div className="relative flex flex-col items-center text-center">
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-3 py-1 text-[11px] font-semibold text-orange-200">
-                    <Sparkles className="h-3.5 w-3.5 text-orange-400" />
-                    Multilingual Voice-First Assistant • Hindi • Gujarati • English • Marathi & More
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-3 py-1 text-[10px] font-semibold text-orange-200 sm:text-[11px]">
+                    <Sparkles className="h-3.5 w-3.5 shrink-0 text-orange-400" />
+                    <span className="truncate">Multilingual Voice AI • Hindi • Gujarati • English & More</span>
                   </span>
 
-                  <h1 className="mt-4 text-2xl font-bold tracking-tight sm:text-3xl">
+                  <h1 className="mt-3 text-xl font-bold tracking-tight sm:mt-4 sm:text-3xl">
                     {WELCOME_MESSAGE}
                   </h1>
-                  <p className="mt-1.5 max-w-xl text-xs text-slate-300 sm:text-sm">
+                  <p className="mt-1 max-w-xl text-xs text-slate-300 sm:mt-1.5 sm:text-sm">
                     Tap the microphone and speak naturally — mix Hindi, Gujarati, and English in the same sentence.
                   </p>
 
-                  {/* Quick Spoken Language Pills inside Voice Hub */}
-                  <div className="mt-4 flex flex-wrap items-center justify-center gap-1.5">
+                  {/* Quick Spoken Language Pills inside Voice Hub (horizontal swipe on mobile) */}
+                  <div className="mt-3 flex w-full items-center gap-1.5 overflow-x-auto no-scrollbar pb-1 sm:mt-4 sm:flex-wrap sm:justify-center">
                     {(
                       [
                         { code: "auto", label: "Auto (Multilingual)" },
@@ -765,7 +812,7 @@ export function AwaazSaathiApp({
                           onClick={() =>
                             handleUpdateProfile({ preferredLanguage: langBtn.code })
                           }
-                          className={`rounded-full px-3 py-1 text-[11px] font-semibold transition ${
+                          className={`shrink-0 rounded-full px-3 py-1.5 text-[11px] font-semibold transition ${
                             active
                               ? "bg-orange-500 text-white shadow-sm"
                               : "bg-white/10 text-slate-200 hover:bg-white/20"
@@ -883,66 +930,66 @@ export function AwaazSaathiApp({
               </section>
 
               {/* Quick-Access Feature Cards + Personalized Prompts */}
-              <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <section className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
                 <button
                   type="button"
                   onClick={() => setActiveModule("farmer")}
-                  className="rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-xs transition hover:border-emerald-400 dark:border-white/10 dark:bg-[#0D1B36]"
+                  className="rounded-2xl border border-slate-200 bg-white p-3.5 text-left shadow-xs transition hover:border-emerald-400 sm:p-4 dark:border-white/10 dark:bg-[#0D1B36]"
                 >
                   <CloudSun className="h-5 w-5 text-emerald-600" />
-                  <div className="mt-2 text-sm font-bold">Farmer Saathi</div>
-                  <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                    Live weather, crop tips & mandi prices
+                  <div className="mt-2 text-xs font-bold sm:text-sm">Farmer Saathi</div>
+                  <p className="mt-0.5 text-[11px] text-slate-500 sm:text-xs dark:text-slate-400">
+                    Live weather, crop tips & mandi
                   </p>
                 </button>
                 <button
                   type="button"
                   onClick={() => setActiveModule("business")}
-                  className="rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-xs transition hover:border-orange-400 dark:border-white/10 dark:bg-[#0D1B36]"
+                  className="rounded-2xl border border-slate-200 bg-white p-3.5 text-left shadow-xs transition hover:border-orange-400 sm:p-4 dark:border-white/10 dark:bg-[#0D1B36]"
                 >
                   <Store className="h-5 w-5 text-orange-500" />
-                  <div className="mt-2 text-sm font-bold">Business Saathi</div>
-                  <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                    Voice sales, expenses & customer orders
+                  <div className="mt-2 text-xs font-bold sm:text-sm">Business Saathi</div>
+                  <p className="mt-0.5 text-[11px] text-slate-500 sm:text-xs dark:text-slate-400">
+                    Voice sales, expenses & orders
                   </p>
                 </button>
                 <button
                   type="button"
                   onClick={() => setActiveModule("yojana")}
-                  className="rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-xs transition hover:border-sky-400 dark:border-white/10 dark:bg-[#0D1B36]"
+                  className="rounded-2xl border border-slate-200 bg-white p-3.5 text-left shadow-xs transition hover:border-sky-400 sm:p-4 dark:border-white/10 dark:bg-[#0D1B36]"
                 >
                   <Landmark className="h-5 w-5 text-sky-600" />
-                  <div className="mt-2 text-sm font-bold">Yojana Saathi</div>
-                  <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                    Verified govt schemes & official links
+                  <div className="mt-2 text-xs font-bold sm:text-sm">Yojana Saathi</div>
+                  <p className="mt-0.5 text-[11px] text-slate-500 sm:text-xs dark:text-slate-400">
+                    Govt schemes & official links
                   </p>
                 </button>
                 <button
                   type="button"
                   onClick={() => setActiveModule("daily")}
-                  className="rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-xs transition hover:border-indigo-400 dark:border-white/10 dark:bg-[#0D1B36]"
+                  className="rounded-2xl border border-slate-200 bg-white p-3.5 text-left shadow-xs transition hover:border-indigo-400 sm:p-4 dark:border-white/10 dark:bg-[#0D1B36]"
                 >
                   <CalendarCheck className="h-5 w-5 text-indigo-500" />
-                  <div className="mt-2 text-sm font-bold">Daily Saathi</div>
-                  <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                    Reminders, daily tasks & simple Q&A
+                  <div className="mt-2 text-xs font-bold sm:text-sm">Daily Saathi</div>
+                  <p className="mt-0.5 text-[11px] text-slate-500 sm:text-xs dark:text-slate-400">
+                    Reminders, tasks & simple Q&A
                   </p>
                 </button>
               </section>
 
               {/* Conversation Thread */}
-              <section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm dark:border-white/10 dark:bg-[#0D1B36]">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3 dark:border-white/10">
+              <section className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5 dark:border-white/10 dark:bg-[#0D1B36]">
+                <div className="flex flex-col gap-2 border-b border-slate-200 pb-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between dark:border-white/10">
                   <h2 className="text-sm font-bold text-slate-900 dark:text-white">
                     Conversation
                   </h2>
-                  <div className="flex flex-wrap gap-1.5">
+                  <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 sm:flex-wrap">
                     {categoryProfile.quickPrompts.map((qp) => (
                       <button
                         key={qp.label}
                         type="button"
                         onClick={() => sendMessage(qp.prompt)}
-                        className="rounded-full bg-slate-100 px-3 py-1 text-[11px] font-semibold text-slate-700 hover:bg-orange-100 hover:text-orange-800 dark:bg-white/10 dark:text-slate-200 dark:hover:bg-orange-500/20"
+                        className="shrink-0 rounded-full bg-slate-100 px-3 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-orange-100 hover:text-orange-800 dark:bg-white/10 dark:text-slate-200 dark:hover:bg-orange-500/20"
                       >
                         {qp.label}
                       </button>
@@ -950,7 +997,7 @@ export function AwaazSaathiApp({
                   </div>
                 </div>
 
-                <div className="mt-4 max-h-[420px] space-y-4 overflow-y-auto pr-1">
+                <div className="mt-4 max-h-[52vh] space-y-3 overflow-y-auto pr-1 sm:max-h-[420px] sm:space-y-4">
                   {messages.length === 0 ? (
                     <div className="rounded-2xl bg-slate-50 p-6 text-center dark:bg-[#081226]">
                       <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
@@ -1109,17 +1156,17 @@ export function AwaazSaathiApp({
                     type="text"
                     value={textInput}
                     onChange={(e) => setTextInput(e.target.value)}
-                    placeholder="Type or edit your question in Hindi, Gujarati, English, Marathi..."
-                    className="flex-1 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-900 focus:border-orange-500 focus:outline-none dark:border-white/10 dark:bg-[#081226] dark:text-white"
+                    placeholder="Ask in Hindi, Gujarati, English..."
+                    className="min-h-[44px] min-w-0 flex-1 rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-base text-slate-900 focus:border-orange-500 focus:outline-none sm:px-4 sm:py-3 sm:text-sm dark:border-white/10 dark:bg-[#081226] dark:text-white"
                   />
                   <button
                     type="submit"
                     disabled={!textInput.trim() || voice.phase === "processing"}
-                    className="inline-flex items-center gap-1.5 rounded-2xl bg-gradient-to-r from-[#0A1936] to-[#17366E] px-5 py-3 text-xs font-semibold text-white shadow-sm hover:brightness-110 disabled:opacity-50 dark:from-orange-500 dark:to-orange-600"
+                    className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-2xl bg-gradient-to-r from-[#0A1936] to-[#17366E] px-4 py-2.5 text-xs font-semibold text-white shadow-sm hover:brightness-110 disabled:opacity-50 sm:px-5 sm:py-3 dark:from-orange-500 dark:to-orange-600"
                   >
                     {textInput.trim() && reviewBeforeSend ? (
                       <>
-                        <Check className="h-4 w-4" /> Confirm & Send
+                        <Check className="h-4 w-4" /> Confirm
                       </>
                     ) : (
                       <>
@@ -1168,9 +1215,59 @@ export function AwaazSaathiApp({
         </main>
       </div>
 
-      <footer className="mt-10 border-t border-slate-200 py-5 text-center text-xs text-slate-500 dark:border-white/10 dark:text-slate-400 no-print">
-        <strong>AWAAZ SAATHI</strong> – Technology should understand people, not force people to understand technology.
+      <footer className="mt-4 border-t border-slate-200 px-4 py-5 pb-24 text-center text-xs text-slate-500 lg:mt-10 lg:pb-5 dark:border-white/10 dark:text-slate-400 no-print">
+        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-3 sm:flex-row">
+          <div>
+            <strong>AWAAZ SAATHI</strong> – Technology should understand people, not force people to understand technology.
+          </div>
+          <div className="inline-flex items-center gap-2.5 rounded-full border border-slate-200 bg-white px-3 py-1.5 shadow-xs dark:border-white/10 dark:bg-[#0D1B36]">
+            <img
+              src="/mohit-sadhu.jpg"
+              alt="Mohit Sadhu"
+              className="h-7 w-7 rounded-full object-cover object-top ring-1 ring-orange-500/70"
+            />
+            <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
+              Developed by <strong className="text-slate-900 dark:text-white">Mohit Sadhu</strong>
+            </span>
+          </div>
+        </div>
       </footer>
+
+      {/* Mobile Bottom App Navigation Bar */}
+      <nav
+        aria-label="Mobile bottom navigation"
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200/80 glass-panel px-1.5 pt-1.5 pb-[calc(0.4rem+env(safe-area-inset-bottom))] lg:hidden dark:border-white/10 no-print"
+      >
+        <div className="mx-auto grid max-w-lg grid-cols-5 gap-1">
+          {NAV_ITEMS.slice(0, 5).map((item) => {
+            const Icon = item.icon;
+            const active = activeModule === item.id;
+            const shortLabel =
+              item.id === "assistant"
+                ? "Voice"
+                : item.label.replace(" Saathi", "");
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  setActiveModule(item.id);
+                  setMobileMenuOpen(false);
+                  window.scrollTo({ top: 0, behavior: "smooth" });
+                }}
+                className={`flex min-h-[48px] flex-col items-center justify-center gap-0.5 rounded-2xl px-1 py-1 text-[10px] font-semibold transition ${
+                  active
+                    ? "bg-orange-500/15 text-orange-600 dark:bg-orange-500/20 dark:text-orange-300"
+                    : "text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
+                }`}
+              >
+                <Icon className={`h-5 w-5 ${active ? "text-orange-500" : ""}`} />
+                <span className="truncate">{shortLabel}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
     </div>
   );
 }

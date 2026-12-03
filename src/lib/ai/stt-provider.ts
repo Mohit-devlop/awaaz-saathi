@@ -43,8 +43,16 @@ export async function transcribeAudioWithServerSTT(
     : "";
 
   if (whisperKey) {
+    const baseMime = (audioBlob.type || "audio/webm").split(";")[0].trim();
+    const ext = baseMime.includes("mp4")
+      ? "mp4"
+      : baseMime.includes("ogg")
+      ? "ogg"
+      : baseMime.includes("wav")
+      ? "wav"
+      : "webm";
     const formData = new FormData();
-    formData.append("file", audioBlob, "recording.webm");
+    formData.append("file", audioBlob, `recording.${ext}`);
     formData.append("model", "whisper-1");
     if (languageHint && languageHint !== "auto") {
       formData.append("language", languageHint.split("-")[0]);
@@ -56,6 +64,7 @@ export async function transcribeAudioWithServerSTT(
         Authorization: `Bearer ${whisperKey}`,
       },
       body: formData,
+      signal: AbortSignal.timeout(15000),
     });
 
     if (!res.ok) {
@@ -73,9 +82,11 @@ export async function transcribeAudioWithServerSTT(
   if (getGeminiStatus().configured) {
     const arrayBuffer = await audioBlob.arrayBuffer();
     const base64Audio = Buffer.from(arrayBuffer).toString("base64");
+    const cleanMime =
+      (audioBlob.type || "audio/webm").split(";")[0].trim() || "audio/webm";
     const result = await transcribeAudioWithGeminiSDK({
       base64Audio,
-      mimeType: audioBlob.type || "audio/webm",
+      mimeType: cleanMime,
       languageHint,
     });
 

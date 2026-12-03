@@ -51,7 +51,7 @@ export async function fetchLiveIndianWeather(cityQuery: string): Promise<Weather
     `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(
       query
     )}&count=5&language=en&format=json`,
-    { next: { revalidate: 1800 } }
+    { next: { revalidate: 1800 }, signal: AbortSignal.timeout(6000) }
   );
 
   if (!geoRes.ok) {
@@ -83,7 +83,10 @@ export async function fetchLiveIndianWeather(cityQuery: string): Promise<Weather
     `&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_speed_10m_max` +
     `&timezone=Asia%2FKolkata&forecast_days=5`;
 
-  const wxRes = await fetch(forecastUrl, { next: { revalidate: 900 } });
+  const wxRes = await fetch(forecastUrl, {
+    next: { revalidate: 900 },
+    signal: AbortSignal.timeout(6000),
+  });
   if (!wxRes.ok) {
     throw new Error(`Open-Meteo forecast failed (${wxRes.status})`);
   }

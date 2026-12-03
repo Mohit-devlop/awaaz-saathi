@@ -118,8 +118,8 @@ export function OnboardingAuthModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-[#060E1F]/80 p-4 backdrop-blur-md">
-      <div className="w-full max-w-2xl rounded-3xl border border-slate-200/80 bg-white p-6 shadow-2xl dark:border-white/10 dark:bg-[#0D1B36] sm:p-8">
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-[#060E1F]/80 p-3 py-5 backdrop-blur-md sm:items-center sm:p-4">
+      <div className="my-auto w-full max-w-2xl rounded-3xl border border-slate-200/80 bg-white p-4 shadow-2xl dark:border-white/10 dark:bg-[#0D1B36] sm:p-8">
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-5 dark:border-white/10">
           <BrandLogo />
           <div className="flex rounded-xl bg-slate-100 p-1 text-xs font-semibold dark:bg-[#081226]">
@@ -235,7 +235,7 @@ export function OnboardingAuthModal({
                 <select
                   value={preferredLanguage}
                   onChange={(e) => setPreferredLanguage(e.target.value as LanguageCode)}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 focus:border-orange-500 focus:outline-none dark:border-white/10 dark:bg-[#081226] dark:text-white"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-base text-slate-900 focus:border-orange-500 focus:outline-none sm:text-sm dark:border-white/10 dark:bg-[#081226] dark:text-white"
                 >
                   {SUPPORTED_LANGUAGES.map((lang) => (
                     <option key={lang.code} value={lang.code}>
@@ -254,7 +254,7 @@ export function OnboardingAuthModal({
                   value={location}
                   onChange={(e) => setLocation(e.target.value)}
                   placeholder="e.g. Ahmedabad, Rajkot, Pune"
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 focus:border-orange-500 focus:outline-none dark:border-white/10 dark:bg-[#081226] dark:text-white"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-base text-slate-900 focus:border-orange-500 focus:outline-none sm:text-sm dark:border-white/10 dark:bg-[#081226] dark:text-white"
                 />
               </div>
             </div>

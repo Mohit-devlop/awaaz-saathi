@@ -1,18 +1,33 @@
 {
+  "id": "/",
   "name": "Awaaz Saathi – Voice-First AI Assistant",
   "short_name": "Awaaz Saathi",
   "description": "Multilingual voice-first AI assistant for farmers, shopkeepers, senior citizens, and every Indian citizen.",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
   "background_color": "#060E1F",
   "theme_color": "#0A1936",
+  "categories": ["productivity", "utilities", "education"],
   "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
     {
       "src": "/icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "purpose": "any"
     }
   ]
 }

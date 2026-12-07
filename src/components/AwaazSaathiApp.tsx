@@ -6,6 +6,7 @@ import {
   CalendarCheck,
   Check,
   CloudSun,
+  Download,
   Edit3,
   Globe,
   History,
@@ -56,6 +57,11 @@ import {
   UserProfile,
   WeatherResult,
 } from "@/types";
+
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: "accepted" | "dismissed"; platform: string }>;
+}
 
 const NAV_ITEMS: { id: ModuleId; label: string; icon: typeof Mic }[] = [
   { id: "assistant", label: "Voice Hub", icon: Mic },
@@ -124,11 +130,15 @@ export function AwaazSaathiApp({
   }>({ checked: false, verified: false });
   const aiVerifyCheckedRef = useRef(false);
   const [backupModelNotice, setBackupModelNotice] = useState<string | null>(null);
+  const [deferredInstallPrompt, setDeferredInstallPrompt] =
+    useState<BeforeInstallPromptEvent | null>(null);
+  const [isInstalledApp, setIsInstalledApp] = useState(false);
+  const [showInstallGuide, setShowInstallGuide] = useState(false);
   const isSendingRef = useRef(false);
 
   const chatEndRef = useRef<HTMLDivElement | null>(null);
 
-  // Theme initialization
+  // Theme, online status, PWA service worker, and Chrome Install App prompt
   useEffect(() => {
     const saved = localStorage.getItem("awaaz_theme");
     const prefersDark =
@@ -142,11 +152,48 @@ export function AwaazSaathiApp({
     setIsOnline(navigator.onLine);
     window.addEventListener("online", onOnline);
     window.addEventListener("offline", onOffline);
+
+    const standalone =
+      window.matchMedia("(display-mode: standalone)").matches ||
+      Boolean((window.navigator as Navigator & { standalone?: boolean }).standalone);
+    setIsInstalledApp(standalone);
+
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").catch(() => undefined);
+    }
+
+    const onBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setDeferredInstallPrompt(e as BeforeInstallPromptEvent);
+    };
+    const onAppInstalled = () => {
+      setIsInstalledApp(true);
+      setDeferredInstallPrompt(null);
+      setShowInstallGuide(false);
+    };
+    window.addEventListener("beforeinstallprompt", onBeforeInstall);
+    window.addEventListener("appinstalled", onAppInstalled);
+
     return () => {
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
+      window.removeEventListener("beforeinstallprompt", onBeforeInstall);
+      window.removeEventListener("appinstalled", onAppInstalled);
     };
   }, []);
+
+  const handleInstallApp = async () => {
+    if (deferredInstallPrompt) {
+      await deferredInstallPrompt.prompt();
+      const choice = await deferredInstallPrompt.userChoice.catch(() => null);
+      if (choice?.outcome === "accepted") {
+        setIsInstalledApp(true);
+      }
+      setDeferredInstallPrompt(null);
+      return;
+    }
+    setShowInstallGuide((prev) => !prev);
+  };
 
   const toggleTheme = () => {
     const next = !darkMode;
@@ -528,6 +575,21 @@ export function AwaazSaathiApp({
               Mic: {voice.permission === "granted" ? "Ready" : voice.permission}
             </span>
 
+            {/* Install / Download Chrome App */}
+            {!isInstalledApp && (
+              <button
+                type="button"
+                onClick={handleInstallApp}
+                title="Download / Install Awaaz Saathi App from Chrome"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-orange-300 bg-orange-50 px-2.5 py-2 text-xs font-semibold text-orange-700 hover:bg-orange-100 dark:border-orange-500/40 dark:bg-orange-500/15 dark:text-orange-300 dark:hover:bg-orange-500/25"
+              >
+                <Download className="h-4 w-4" />
+                <span className="hidden sm:inline">
+                  {deferredInstallPrompt ? "Install App" : "Download App"}
+                </span>
+              </button>
+            )}
+
             {/* Dark/Light toggle */}
             <button
               type="button"
@@ -549,6 +611,25 @@ export function AwaazSaathiApp({
             </button>
           </div>
         </div>
+
+        {showInstallGuide && !isInstalledApp && (
+          <div className="border-t border-slate-200/80 bg-orange-50/90 px-4 py-2.5 text-xs text-slate-800 dark:border-white/10 dark:bg-[#0D1B36] dark:text-slate-200">
+            <div className="mx-auto flex max-w-7xl items-center justify-between gap-3">
+              <span>
+                <strong>Chrome App Download / Install:</strong> Tap Chrome menu (<strong>⋮</strong>) or the install icon in the address bar → choose{" "}
+                <strong>&ldquo;Install Awaaz Saathi&rdquo;</strong> / <strong>&ldquo;Add to Home screen&rdquo;</strong> (on iPhone Safari: Share → Add to Home Screen).
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowInstallGuide(false)}
+                className="shrink-0 rounded-lg p-1 text-slate-500 hover:bg-black/5 dark:text-slate-300"
+                aria-label="Close install instructions"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        )}
       </header>
 
       {/* Main Layout */}
@@ -1144,37 +1225,144 @@ export function AwaazSaathiApp({
                   </div>
                 )}
 
-                {/* Text Input Alternative */}
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    sendMessage(textInput);
-                  }}
-                  className="mt-4 flex items-center gap-2"
-                >
-                  <input
-                    type="text"
-                    value={textInput}
-                    onChange={(e) => setTextInput(e.target.value)}
-                    placeholder="Ask in Hindi, Gujarati, English..."
-                    className="min-h-[44px] min-w-0 flex-1 rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-base text-slate-900 focus:border-orange-500 focus:outline-none sm:px-4 sm:py-3 sm:text-sm dark:border-white/10 dark:bg-[#081226] dark:text-white"
-                  />
-                  <button
-                    type="submit"
-                    disabled={!textInput.trim() || voice.phase === "processing"}
-                    className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-2xl bg-gradient-to-r from-[#0A1936] to-[#17366E] px-4 py-2.5 text-xs font-semibold text-white shadow-sm hover:brightness-110 disabled:opacity-50 sm:px-5 sm:py-3 dark:from-orange-500 dark:to-orange-600"
-                  >
-                    {textInput.trim() && reviewBeforeSend ? (
-                      <>
-                        <Check className="h-4 w-4" /> Confirm
-                      </>
-                    ) : (
-                      <>
-                        <Send className="h-4 w-4" /> Send
-                      </>
-                    )}
-                  </button>
-                </form>
+                {/* Live Voice / Error Status right above chat input bar */}
+                {voiceError && (
+                  <div className="mt-3 flex items-center justify-between gap-2 rounded-2xl border border-rose-300/70 bg-rose-50/80 px-3.5 py-2 text-xs text-rose-800 dark:border-rose-500/35 dark:bg-rose-500/15 dark:text-rose-200">
+                    <span className="min-w-0 flex-1">{voiceError}</span>
+                    <button
+                      type="button"
+                      onClick={() => setVoiceError(null)}
+                      className="shrink-0 rounded-lg p-1 hover:bg-black/5"
+                      aria-label="Dismiss voice error"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                )}
+
+                {/* WhatsApp / ChatGPT-Style Voice & Text Composer */}
+                <div className="mt-4">
+                  {voice.phase === "listening" ? (
+                    <div className="flex items-center gap-2 rounded-3xl border border-orange-400/70 bg-gradient-to-r from-orange-50 to-amber-50/60 p-1.5 shadow-sm dark:border-orange-500/40 dark:from-[#132548] dark:to-[#0F1E3A]">
+                      <button
+                        type="button"
+                        onClick={voice.cancelListening}
+                        title="Cancel voice recording"
+                        aria-label="Cancel voice recording"
+                        className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white text-rose-600 shadow-xs transition hover:bg-rose-50 active:scale-95 dark:bg-white/10 dark:text-rose-300"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+
+                      <div className="flex min-w-0 flex-1 items-center gap-2.5 px-1">
+                        <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-rose-500 animate-ping" />
+                        <span className="shrink-0 font-mono text-xs font-bold text-slate-800 dark:text-orange-200">
+                          {Math.floor(voice.recordingSeconds / 60)}:
+                          {String(voice.recordingSeconds % 60).padStart(2, "0")}
+                        </span>
+                        <div className="flex h-6 shrink-0 items-center gap-0.5" aria-hidden="true">
+                          {voice.waveformLevels.slice(0, 12).map((lvl, idx) => (
+                            <span
+                              key={idx}
+                              style={{ height: `${Math.max(22, Math.round(lvl * 100))}%` }}
+                              className="w-1 rounded-full bg-orange-500 transition-all duration-75 dark:bg-orange-400"
+                            />
+                          ))}
+                        </div>
+                        <span className="min-w-0 flex-1 truncate text-xs font-medium text-slate-700 dark:text-slate-200">
+                          {voice.interimTranscript
+                            ? voice.interimTranscript
+                            : `Listening (${voice.activeSpeechLang})...`}
+                        </span>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={voice.stopListening}
+                        title="Send voice message"
+                        aria-label="Send voice message"
+                        className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full bg-gradient-to-r from-emerald-500 to-teal-600 px-4 text-xs font-semibold text-white shadow-sm transition hover:brightness-110 active:scale-95"
+                      >
+                        <Send className="h-4 w-4" />
+                        <span>Send</span>
+                      </button>
+                    </div>
+                  ) : voice.phase === "speaking" ? (
+                    <div className="flex items-center justify-between gap-2 rounded-3xl border border-emerald-400/60 bg-emerald-50/80 p-1.5 shadow-sm dark:border-emerald-500/35 dark:bg-emerald-500/10">
+                      <div className="flex min-w-0 flex-1 items-center gap-2.5 px-3">
+                        <Volume2 className="h-4 w-4 shrink-0 text-emerald-600 animate-pulse dark:text-emerald-300" />
+                        <span className="truncate text-xs font-semibold text-emerald-800 dark:text-emerald-200">
+                          Awaaz Saathi bol raha hai...
+                        </span>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={voice.stopSpeaking}
+                          className="inline-flex h-11 items-center gap-1 rounded-full bg-rose-500/15 px-3.5 text-xs font-semibold text-rose-700 hover:bg-rose-500/25 dark:text-rose-200"
+                        >
+                          <VolumeX className="h-4 w-4" /> Stop
+                        </button>
+                        <button
+                          type="button"
+                          onClick={voice.startListening}
+                          title="Interrupt and speak"
+                          aria-label="Reply by voice"
+                          className="inline-flex h-11 w-11 items-center justify-center rounded-full bg-gradient-to-br from-orange-500 to-emerald-600 text-white shadow-sm transition hover:brightness-110 active:scale-95"
+                        >
+                          <Mic className="h-5 w-5" />
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        sendMessage(textInput);
+                      }}
+                      className="flex items-center gap-2 rounded-3xl border border-slate-200 bg-slate-50 p-1.5 shadow-xs focus-within:border-orange-500 dark:border-white/10 dark:bg-[#081226]"
+                    >
+                      <input
+                        type="text"
+                        value={textInput}
+                        onChange={(e) => setTextInput(e.target.value)}
+                        placeholder={
+                          voice.phase === "requesting_permission"
+                            ? "Allow microphone access..."
+                            : "Ask or tap mic (Hindi, Gujarati, English)..."
+                        }
+                        className="min-h-[44px] min-w-0 flex-1 bg-transparent px-3.5 py-2 text-base text-slate-900 placeholder:text-slate-400 focus:outline-none sm:text-sm dark:text-white"
+                      />
+                      {textInput.trim() && (
+                        <button
+                          type="submit"
+                          disabled={voice.phase === "processing"}
+                          className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full bg-gradient-to-r from-[#0A1936] to-[#17366E] px-4 text-xs font-semibold text-white shadow-sm hover:brightness-110 disabled:opacity-50 dark:from-orange-500 dark:to-orange-600"
+                        >
+                          {reviewBeforeSend ? (
+                            <>
+                              <Check className="h-4 w-4" /> Confirm
+                            </>
+                          ) : (
+                            <>
+                              <Send className="h-4 w-4" /> Send
+                            </>
+                          )}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={voice.startListening}
+                        disabled={voice.phase === "processing"}
+                        title="Speak directly in Hindi, Gujarati, or English"
+                        aria-label="Start voice message"
+                        className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-orange-500 to-emerald-600 text-white shadow-md transition hover:scale-105 hover:brightness-110 active:scale-95 disabled:opacity-50"
+                      >
+                        <Mic className="h-5 w-5" />
+                      </button>
+                    </form>
+                  )}
+                </div>
               </section>
             </>
           )}

@@ -74,6 +74,19 @@ export function useVoiceEngine(options: VoiceEngineOptions) {
   const [speechSupported, setSpeechSupported] = useState(true);
   const [ttsSupported, setTtsSupported] = useState(true);
   const [activeSpeechLang, setActiveSpeechLang] = useState<string>("hi-IN");
+  const [recordingSeconds, setRecordingSeconds] = useState(0);
+
+  useEffect(() => {
+    if (phase !== "listening") {
+      setRecordingSeconds(0);
+      return;
+    }
+    const startMs = Date.now();
+    const timer = setInterval(() => {
+      setRecordingSeconds(Math.floor((Date.now() - startMs) / 1000));
+    }, 500);
+    return () => clearInterval(timer);
+  }, [phase]);
 
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
@@ -301,6 +314,36 @@ export function useVoiceEngine(options: VoiceEngineOptions) {
       stopAudioVisuals();
       setPhase("idle");
     }
+  }, [clearSilenceTimer, stopAudioVisuals]);
+
+  const cancelListening = useCallback(() => {
+    clearSilenceTimer();
+    discardOnEndRef.current = true;
+    finalBufferRef.current = "";
+    interimBufferRef.current = "";
+    audioChunksRef.current = [];
+    setInterimTranscript("");
+
+    if (recognitionRef.current) {
+      const rec = recognitionRef.current;
+      recognitionRef.current = null;
+      try {
+        rec.abort();
+      } catch {
+        // ignore
+      }
+    }
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+      try {
+        mediaRecorderRef.current.onstop = null;
+        mediaRecorderRef.current.stop();
+      } catch {
+        // ignore
+      }
+      mediaRecorderRef.current = null;
+    }
+    stopAudioVisuals();
+    setPhase("idle");
   }, [clearSilenceTimer, stopAudioVisuals]);
 
   const startRecognitionSession = useCallback(
@@ -675,8 +718,10 @@ export function useVoiceEngine(options: VoiceEngineOptions) {
     speechSupported,
     ttsSupported,
     activeSpeechLang,
+    recordingSeconds,
     startListening,
     stopListening,
+    cancelListening,
     speakText,
     stopSpeaking,
   };

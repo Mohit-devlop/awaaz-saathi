@@ -25,8 +25,12 @@ export const metadata: Metadata = {
     "Your Voice. Your Language. Your Digital Future. Multilingual voice-first AI assistant for farmers, shopkeepers, senior citizens, and every Indian citizen.",
   manifest: "/manifest.webmanifest",
   icons: {
-    icon: "/icon.svg",
-    apple: "/icon.svg",
+    icon: [
+      { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icon-512.png", sizes: "512x512", type: "image/png" },
+      { url: "/icon.svg", type: "image/svg+xml" },
+    ],
+    apple: "/icon-192.png",
   },
   appleWebApp: {
     capable: true,

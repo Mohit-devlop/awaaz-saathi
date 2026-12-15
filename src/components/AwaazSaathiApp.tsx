@@ -15,11 +15,9 @@ import {
   Menu,
   MessageSquarePlus,
   Mic,
-  MicOff,
   Moon,
   Send,
   Settings,
-  ShieldCheck,
   Sparkles,
   Sprout,
   Store,
@@ -674,25 +672,6 @@ export function AwaazSaathiApp({
               </select>
             </div>
 
-            {/* Mic Permission Badge */}
-            <span
-              title="Microphone privacy status"
-              className={`hidden md:inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold ${
-                voice.permission === "granted"
-                  ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                  : voice.permission === "denied"
-                  ? "bg-rose-500/15 text-rose-700 dark:text-rose-300"
-                  : "bg-slate-200/70 text-slate-600 dark:bg-white/10 dark:text-slate-300"
-              }`}
-            >
-              {voice.permission === "denied" ? (
-                <MicOff className="h-3 w-3" />
-              ) : (
-                <ShieldCheck className="h-3 w-3" />
-              )}
-              Mic: {voice.permission === "granted" ? "Ready" : voice.permission}
-            </span>
-
             {/* Install / Download Chrome App */}
             {!isInstalledApp && (
               <button
@@ -942,40 +921,20 @@ export function AwaazSaathiApp({
 
         {/* Main Workspace */}
         <main className="lg:col-span-9 space-y-6">
-          {/* Real AI Status or Honest Setup Warning */}
-          {health.llm.configured && aiVerify.checked && aiVerify.verified ? (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-300/60 bg-emerald-50/80 px-4 py-2.5 text-xs text-emerald-900 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-200 no-print">
-              <div className="flex items-center gap-2 font-semibold">
-                <span className="h-2.5 w-2.5 rounded-full bg-emerald-500 animate-pulse" />
-                <span>
-                  Real AI Connected •{" "}
-                  {health.llm.provider === "gemini"
-                    ? `Google Gemini (${aiVerify.model || health.llm.model})`
-                    : `${health.llm.provider} (${health.llm.model})`}
-                </span>
-              </div>
-              <span className="text-[11px] text-emerald-700 dark:text-emerald-300">
-                Multilingual Voice & Text Active
-              </span>
-            </div>
-          ) : (
+          {/* Honest AI configuration warning (shown only when verification fails or key missing) */}
+          {aiVerify.checked && !aiVerify.verified && (
             <div className="rounded-3xl border border-amber-300/80 bg-amber-50/90 p-4 text-xs text-amber-950 shadow-xs dark:border-amber-500/35 dark:bg-amber-500/10 dark:text-amber-100 no-print">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-start gap-2.5">
                   <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
                   <div>
-                    {health.llm.configured && aiVerify.checked && !aiVerify.verified ? (
+                    {health.llm.configured ? (
                       <>
                         <span className="font-bold">
                           Gemini AI Verification Failed ({aiVerify.errorCode || "CHECK_KEY"}):{" "}
                         </span>
                         {aiVerify.message ||
                           "Please verify your GEMINI_API_KEY in .env.local and restart the server."}
-                      </>
-                    ) : health.llm.configured && !aiVerify.checked ? (
-                      <>
-                        <span className="font-bold">Verifying Real AI connection... </span>
-                        Checking live Google Gemini API connectivity.
                       </>
                     ) : (
                       <>

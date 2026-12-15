@@ -33,10 +33,21 @@ export function BrandLogo({ compact = false }: { compact?: boolean }) {
             strokeWidth="3.2"
             strokeLinecap="round"
           />
-          <path
-            d="M50 11L51.3 14.2L54.5 15.5L51.3 16.8L50 20L48.7 16.8L45.5 15.5L48.7 14.2L50 11Z"
-            fill="#67E8F9"
-          />
+          <g aria-hidden="true">
+            <rect x="47.5" y="7" width="5" height="9" rx="2.5" fill="#67E8F9" />
+            <path
+              d="M45.5 14C45.5 16.485 47.515 18.5 50 18.5C52.485 18.5 54.5 16.485 54.5 14"
+              stroke="#67E8F9"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+            />
+            <path
+              d="M50 18.5V21.5M47.8 21.5H52.2"
+              stroke="#67E8F9"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+            />
+          </g>
         </svg>
       </div>
       {!compact && (

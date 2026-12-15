@@ -48,7 +48,9 @@
   <!-- Soundwave Crossbar Smile -->
   <path d="M144 378C178 408 216 420 256 420C296 420 334 408 368 378" stroke="url(#waveGrad)" stroke-width="14" stroke-linecap="round"/>
 
-  <!-- Resonance AI Sparkle Star -->
-  <path d="M396 92L405 117L430 126L405 135L396 160L387 135L362 126L387 117L396 92Z" fill="#67E8F9"/>
+  <!-- Microphone Accent Emblem -->
+  <rect x="382" y="74" width="32" height="58" rx="16" fill="#67E8F9"/>
+  <path d="M368 116C368 132.569 381.431 146 398 146C414.569 146 428 132.569 428 116" stroke="#67E8F9" stroke-width="10" stroke-linecap="round"/>
+  <path d="M398 146V166M384 166H412" stroke="#67E8F9" stroke-width="10" stroke-linecap="round"/>
   <circle cx="122" cy="134" r="10" fill="#C084FC" fill-opacity="0.85"/>
 </svg>

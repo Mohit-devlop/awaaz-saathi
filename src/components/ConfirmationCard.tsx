@@ -136,9 +136,9 @@ export function ConfirmationCard({
   };
 
   return (
-    <div className="mt-3 rounded-2xl border border-orange-300/80 bg-orange-50/70 p-3.5 dark:border-orange-500/35 dark:bg-orange-500/10">
+    <div className="mt-3 rounded-2xl border border-violet-300/80 bg-violet-50/70 p-3.5 dark:border-violet-500/35 dark:bg-violet-500/10">
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-orange-700 dark:text-orange-300">
+        <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-violet-700 dark:text-cyan-300">
           <AlertTriangle className="h-4 w-4" />
           <span>Verify & Confirm Before Saving</span>
         </div>
@@ -153,7 +153,7 @@ export function ConfirmationCard({
       </div>
 
       {action.needsClarification && action.clarificationPrompt && (
-        <p className="mt-1.5 text-xs font-medium text-orange-800 dark:text-orange-200">
+        <p className="mt-1.5 text-xs font-medium text-violet-800 dark:text-violet-200">
           {action.clarificationPrompt}
         </p>
       )}
@@ -167,7 +167,7 @@ export function ConfirmationCard({
             <select
               value={txType}
               onChange={(e) => setTxType(e.target.value as "sale" | "expense" | "order")}
-              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-medium dark:border-white/15 dark:bg-[#081226] dark:text-white"
+              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-medium dark:border-white/15 dark:bg-[#0C0A18] dark:text-white"
             >
               <option value="sale">Daily Sale (+)</option>
               <option value="expense">Expense (-)</option>
@@ -184,7 +184,7 @@ export function ConfirmationCard({
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
               placeholder="Enter ₹ amount"
-              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold dark:border-white/15 dark:bg-[#081226] dark:text-white"
+              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold dark:border-white/15 dark:bg-[#0C0A18] dark:text-white"
             />
           </div>
           <div>
@@ -196,7 +196,7 @@ export function ConfirmationCard({
               value={item}
               onChange={(e) => setItem(e.target.value)}
               placeholder="e.g. Grocery sale"
-              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs dark:border-white/15 dark:bg-[#081226] dark:text-white"
+              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs dark:border-white/15 dark:bg-[#0C0A18] dark:text-white"
             />
           </div>
           {txType === "order" && (
@@ -209,7 +209,7 @@ export function ConfirmationCard({
                 value={customerName}
                 onChange={(e) => setCustomerName(e.target.value)}
                 placeholder="Customer name"
-                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs dark:border-white/15 dark:bg-[#081226] dark:text-white"
+                className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs dark:border-white/15 dark:bg-[#0C0A18] dark:text-white"
               />
             </div>
           )}
@@ -224,7 +224,7 @@ export function ConfirmationCard({
               type="text"
               value={remTitle}
               onChange={(e) => setRemTitle(e.target.value)}
-              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-medium dark:border-white/15 dark:bg-[#081226] dark:text-white"
+              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-medium dark:border-white/15 dark:bg-[#0C0A18] dark:text-white"
             />
           </div>
           <div>
@@ -236,7 +236,7 @@ export function ConfirmationCard({
               value={dueAt}
               onChange={(e) => setDueAt(e.target.value)}
               placeholder="e.g. Tonight 8:00 PM"
-              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs dark:border-white/15 dark:bg-[#081226] dark:text-white"
+              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs dark:border-white/15 dark:bg-[#0C0A18] dark:text-white"
             />
           </div>
         </div>

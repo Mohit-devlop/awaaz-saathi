@@ -118,11 +118,11 @@ export function OnboardingAuthModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-[#060E1F]/80 p-3 py-5 backdrop-blur-md sm:items-center sm:p-4">
-      <div className="my-auto w-full max-w-2xl rounded-3xl border border-slate-200/80 bg-white p-4 shadow-2xl dark:border-white/10 dark:bg-[#0D1B36] sm:p-8">
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-[#08070F]/85 p-3 py-5 backdrop-blur-md sm:items-center sm:p-4">
+      <div className="my-auto w-full max-w-2xl rounded-3xl border border-violet-200/80 bg-white p-4 shadow-2xl ring-1 ring-violet-500/15 dark:border-violet-400/20 dark:bg-[#12101E] sm:p-8">
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-5 dark:border-white/10">
           <BrandLogo />
-          <div className="flex rounded-xl bg-slate-100 p-1 text-xs font-semibold dark:bg-[#081226]">
+          <div className="flex rounded-xl bg-slate-100 p-1 text-xs font-semibold dark:bg-[#0C0A18]">
             <button
               type="button"
               onClick={() => {
@@ -131,7 +131,7 @@ export function OnboardingAuthModal({
               }}
               className={`rounded-lg px-3 py-1.5 transition ${
                 mode === "onboarding"
-                  ? "bg-white text-slate-900 shadow-sm dark:bg-[#132548] dark:text-white"
+                  ? "bg-white text-slate-900 shadow-sm dark:bg-[#231845] dark:text-white"
                   : "text-slate-600 dark:text-slate-400"
               }`}
             >
@@ -145,7 +145,7 @@ export function OnboardingAuthModal({
               }}
               className={`rounded-lg px-3 py-1.5 transition ${
                 mode === "login"
-                  ? "bg-white text-slate-900 shadow-sm dark:bg-[#132548] dark:text-white"
+                  ? "bg-white text-slate-900 shadow-sm dark:bg-[#231845] dark:text-white"
                   : "text-slate-600 dark:text-slate-400"
               }`}
             >
@@ -159,7 +159,7 @@ export function OnboardingAuthModal({
               }}
               className={`rounded-lg px-3 py-1.5 transition ${
                 mode === "register"
-                  ? "bg-white text-slate-900 shadow-sm dark:bg-[#132548] dark:text-white"
+                  ? "bg-white text-slate-900 shadow-sm dark:bg-[#231845] dark:text-white"
                   : "text-slate-600 dark:text-slate-400"
               }`}
             >
@@ -194,15 +194,15 @@ export function OnboardingAuthModal({
                     onClick={() => setCategory(catKey)}
                     className={`flex items-start gap-3 rounded-2xl border p-3.5 text-left transition ${
                       selected
-                        ? "border-orange-500 bg-orange-50/70 ring-2 ring-orange-500/25 dark:border-orange-400 dark:bg-orange-500/10"
-                        : "border-slate-200 hover:border-slate-300 dark:border-white/10 dark:hover:border-white/20"
+                        ? "border-violet-500 bg-violet-50/75 ring-2 ring-violet-500/25 dark:border-cyan-400/70 dark:bg-violet-500/15"
+                        : "border-slate-200 hover:border-violet-300 dark:border-white/10 dark:hover:border-violet-400/30"
                     }`}
                   >
                     <div
                       className={`mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
                         selected
-                          ? "bg-orange-500 text-white"
-                          : "bg-slate-100 text-slate-700 dark:bg-[#132548] dark:text-slate-200"
+                          ? "bg-gradient-to-br from-violet-600 to-cyan-500 text-white"
+                          : "bg-slate-100 text-slate-700 dark:bg-[#1D1736] dark:text-slate-200"
                       }`}
                     >
                       <Icon className="h-5 w-5" />
@@ -212,9 +212,9 @@ export function OnboardingAuthModal({
                         <span className="font-semibold text-slate-900 dark:text-white">
                           {profile.label}
                         </span>
-                        {selected && <Check className="h-4 w-4 text-orange-500" />}
+                        {selected && <Check className="h-4 w-4 text-violet-600 dark:text-cyan-400" />}
                       </div>
-                      <p className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                      <p className="text-[11px] font-medium text-cyan-700 dark:text-cyan-300">
                         {profile.hindiLabel}
                       </p>
                       <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
@@ -229,13 +229,13 @@ export function OnboardingAuthModal({
             <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300">
-                  <Globe className="h-3.5 w-3.5 text-orange-500" />
+                  <Globe className="h-3.5 w-3.5 text-violet-600 dark:text-cyan-400" />
                   Preferred Voice Language
                 </label>
                 <select
                   value={preferredLanguage}
                   onChange={(e) => setPreferredLanguage(e.target.value as LanguageCode)}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-base text-slate-900 focus:border-orange-500 focus:outline-none sm:text-sm dark:border-white/10 dark:bg-[#081226] dark:text-white"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-base text-slate-900 focus:border-violet-500 focus:outline-none sm:text-sm dark:border-white/10 dark:bg-[#0C0A18] dark:text-white"
                 >
                   {SUPPORTED_LANGUAGES.map((lang) => (
                     <option key={lang.code} value={lang.code}>
@@ -254,7 +254,7 @@ export function OnboardingAuthModal({
                   value={location}
                   onChange={(e) => setLocation(e.target.value)}
                   placeholder="e.g. Ahmedabad, Rajkot, Pune"
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-base text-slate-900 focus:border-orange-500 focus:outline-none sm:text-sm dark:border-white/10 dark:bg-[#081226] dark:text-white"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-base text-slate-900 focus:border-violet-500 focus:outline-none sm:text-sm dark:border-white/10 dark:bg-[#0C0A18] dark:text-white"
                 />
               </div>
             </div>
@@ -274,16 +274,16 @@ export function OnboardingAuthModal({
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="Your name (optional for Guest Mode)"
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 focus:border-orange-500 focus:outline-none dark:border-white/10 dark:bg-[#081226] dark:text-white"
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 focus:border-violet-500 focus:outline-none dark:border-white/10 dark:bg-[#0C0A18] dark:text-white"
             />
             <div className="flex flex-col gap-2.5 sm:flex-row">
               <button
                 type="button"
                 disabled={loading}
                 onClick={handleGuestStart}
-                className="flex flex-1 items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#0A1936] to-[#16346B] px-5 py-3.5 text-sm font-semibold text-white shadow-lg transition hover:brightness-110 disabled:opacity-60"
+                className="flex flex-1 items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-violet-600 via-fuchsia-600 to-cyan-600 px-5 py-3.5 text-sm font-semibold text-white shadow-lg shadow-violet-950/25 transition hover:brightness-110 disabled:opacity-60"
               >
-                <UserCheck className="h-4 w-4 text-orange-400" />
+                <UserCheck className="h-4 w-4 text-cyan-200" />
                 {loading ? "Starting..." : "Continue in Guest Mode"}
               </button>
               <button
@@ -305,14 +305,14 @@ export function OnboardingAuthModal({
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="Full Name *"
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm dark:border-white/10 dark:bg-[#081226] dark:text-white"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm dark:border-white/10 dark:bg-[#0C0A18] dark:text-white"
                 />
                 <input
                   type="tel"
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
                   placeholder="Mobile Number (optional)"
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm dark:border-white/10 dark:bg-[#081226] dark:text-white"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm dark:border-white/10 dark:bg-[#0C0A18] dark:text-white"
                 />
               </div>
             )}
@@ -323,7 +323,7 @@ export function OnboardingAuthModal({
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="Email address *"
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm dark:border-white/10 dark:bg-[#081226] dark:text-white"
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm dark:border-white/10 dark:bg-[#0C0A18] dark:text-white"
               />
               <input
                 type="password"
@@ -332,14 +332,14 @@ export function OnboardingAuthModal({
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Password (min 6 chars) *"
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm dark:border-white/10 dark:bg-[#081226] dark:text-white"
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm dark:border-white/10 dark:bg-[#0C0A18] dark:text-white"
               />
             </div>
             <div className="flex flex-col gap-2.5 pt-2 sm:flex-row">
               <button
                 type="submit"
                 disabled={loading}
-                className="flex-1 rounded-2xl bg-gradient-to-r from-orange-500 to-orange-600 px-5 py-3 text-sm font-semibold text-white shadow-md transition hover:brightness-105 disabled:opacity-60"
+                className="flex-1 rounded-2xl bg-gradient-to-r from-violet-600 to-cyan-500 px-5 py-3 text-sm font-semibold text-white shadow-md transition hover:brightness-105 disabled:opacity-60"
               >
                 {loading
                   ? "Please wait..."

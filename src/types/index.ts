@@ -15,7 +15,7 @@ export type LanguageCode =
 
 export type NoiseEnvironment = "quiet" | "market" | "village";
 
-export type ModuleId = "assistant" | "farmer" | "business" | "yojana" | "daily" | "demo";
+export type ModuleId = "assistant" | "farmer" | "business" | "yojana" | "daily";
 
 export interface UserProfile {
   id: string;

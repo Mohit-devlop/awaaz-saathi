@@ -88,7 +88,7 @@ export function FarmerModule({
   return (
     <div className="space-y-6">
       {/* Live Weather Section */}
-      <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm dark:border-white/10 dark:bg-[#0D1B36]">
+      <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm dark:border-white/10 dark:bg-[#12101E]">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
@@ -115,13 +115,13 @@ export function FarmerModule({
                 value={city}
                 onChange={(e) => setCity(e.target.value)}
                 placeholder="City / District"
-                className="min-h-[42px] w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-base sm:w-44 sm:text-sm dark:border-white/10 dark:bg-[#081226] dark:text-white"
+                className="min-h-[42px] w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-base sm:w-44 sm:text-sm dark:border-white/10 dark:bg-[#0C0A18] dark:text-white"
               />
             </div>
             <button
               type="submit"
               disabled={weatherLoading}
-              className="min-h-[42px] shrink-0 rounded-xl bg-[#0A1936] px-4 py-2 text-xs font-semibold text-white hover:brightness-110 dark:bg-orange-500"
+              className="min-h-[42px] shrink-0 rounded-xl bg-gradient-to-r from-violet-600 to-cyan-600 px-4 py-2 text-xs font-semibold text-white hover:brightness-110"
             >
               {weatherLoading ? "Loading..." : "Check"}
             </button>
@@ -137,7 +137,7 @@ export function FarmerModule({
         {weather && (
           <div className="mt-4 space-y-4">
             <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-              <div className="rounded-2xl bg-gradient-to-br from-[#0A1936] to-[#17366E] p-4 text-white">
+              <div className="hero-aurora rounded-2xl p-4 text-white">
                 <div className="text-xs text-slate-300">
                   {weather.locationName}, {weather.adminRegion}
                 </div>
@@ -146,11 +146,11 @@ export function FarmerModule({
                     <div className="text-4xl font-bold">
                       {weather.current.temperature}°C
                     </div>
-                    <div className="mt-1 text-sm text-orange-300">
+                    <div className="mt-1 text-sm text-cyan-300">
                       {weather.current.condition}
                     </div>
                   </div>
-                  <Sun className="h-10 w-10 text-orange-400" />
+                  <Sun className="h-10 w-10 text-cyan-300" />
                 </div>
                 <div className="mt-4 flex items-center gap-4 text-xs text-slate-200">
                   <span className="flex items-center gap-1">
@@ -168,7 +168,7 @@ export function FarmerModule({
                 {weather.daily.map((day) => (
                   <div
                     key={day.date}
-                    className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-slate-50 p-3 text-center dark:border-white/10 dark:bg-[#081226]"
+                    className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-slate-50 p-3 text-center dark:border-white/10 dark:bg-[#0C0A18]"
                   >
                     <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
                       {new Date(day.date).toLocaleDateString("en-IN", {
@@ -208,7 +208,7 @@ export function FarmerModule({
       </div>
 
       {/* Voice Agricultural Assistant Prompts */}
-      <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm dark:border-white/10 dark:bg-[#0D1B36]">
+      <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm dark:border-white/10 dark:bg-[#12101E]">
         <h3 className="text-base font-bold text-slate-900 dark:text-white">
           Ask Farmer Saathi by Voice
         </h3>
@@ -234,9 +234,9 @@ export function FarmerModule({
               key={item.title}
               type="button"
               onClick={() => onAskVoiceAssistant(item.prompt)}
-              className="flex items-start gap-2.5 rounded-2xl border border-slate-200 bg-slate-50 p-3.5 text-left transition hover:border-orange-400 hover:bg-orange-50/40 dark:border-white/10 dark:bg-[#081226] dark:hover:border-orange-400"
+              className="flex items-start gap-2.5 rounded-2xl border border-slate-200 bg-slate-50 p-3.5 text-left transition hover:border-violet-400 hover:bg-violet-50/40 dark:border-white/10 dark:bg-[#0C0A18] dark:hover:border-cyan-400"
             >
-              <Mic className="mt-0.5 h-4 w-4 shrink-0 text-orange-500" />
+              <Mic className="mt-0.5 h-4 w-4 shrink-0 text-violet-500 dark:text-cyan-400" />
               <div>
                 <div className="text-xs font-bold text-slate-900 dark:text-white">
                   {item.title}
@@ -251,11 +251,11 @@ export function FarmerModule({
       </div>
 
       {/* Mandi Prices */}
-      <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm dark:border-white/10 dark:bg-[#0D1B36]">
+      <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm dark:border-white/10 dark:bg-[#12101E]">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
-              <TrendingUp className="h-4 w-4 text-orange-500" />
+              <TrendingUp className="h-4 w-4 text-violet-500 dark:text-cyan-400" />
               <h3 className="text-base font-bold text-slate-900 dark:text-white">
                 Mandi Prices (APMC)
               </h3>
@@ -287,18 +287,18 @@ export function FarmerModule({
               value={commodity}
               onChange={(e) => setCommodity(e.target.value)}
               placeholder="Commodity (e.g. Wheat)"
-              className="min-h-[40px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-base sm:w-36 sm:py-1.5 sm:text-xs dark:border-white/10 dark:bg-[#081226] dark:text-white"
+              className="min-h-[40px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-base sm:w-36 sm:py-1.5 sm:text-xs dark:border-white/10 dark:bg-[#0C0A18] dark:text-white"
             />
             <input
               type="text"
               value={stateFilter}
               onChange={(e) => setStateFilter(e.target.value)}
               placeholder="State (e.g. Gujarat)"
-              className="min-h-[40px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-base sm:w-36 sm:py-1.5 sm:text-xs dark:border-white/10 dark:bg-[#081226] dark:text-white"
+              className="min-h-[40px] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-base sm:w-36 sm:py-1.5 sm:text-xs dark:border-white/10 dark:bg-[#0C0A18] dark:text-white"
             />
             <button
               type="submit"
-              className="inline-flex min-h-[40px] items-center justify-center gap-1 rounded-xl bg-[#0A1936] px-4 py-2 text-xs font-semibold text-white sm:py-1.5 dark:bg-orange-500"
+              className="inline-flex min-h-[40px] items-center justify-center gap-1 rounded-xl bg-gradient-to-r from-violet-600 to-cyan-600 px-4 py-2 text-xs font-semibold text-white sm:py-1.5"
             >
               <Search className="h-3.5 w-3.5" />
               {mandiLoading ? "..." : "Search"}

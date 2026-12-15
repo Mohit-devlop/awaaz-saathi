@@ -59,7 +59,7 @@ export function SettingsDrawer({
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/50 backdrop-blur-xs">
-      <div className="flex h-full w-full max-w-md flex-col overflow-y-auto bg-white p-5 pb-[calc(1.5rem+env(safe-area-inset-bottom))] shadow-2xl sm:p-6 dark:bg-[#0D1B36]">
+      <div className="flex h-full w-full max-w-md flex-col overflow-y-auto bg-white p-5 pb-[calc(1.5rem+env(safe-area-inset-bottom))] shadow-2xl sm:p-6 dark:bg-[#12101E]">
         <div className="flex items-center justify-between border-b border-slate-200 pb-4 dark:border-white/10">
           <div>
             <h2 className="text-lg font-bold text-slate-900 dark:text-white">
@@ -90,21 +90,21 @@ export function SettingsDrawer({
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="Your Name"
-                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm dark:border-white/10 dark:bg-[#081226] dark:text-white"
+                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm dark:border-white/10 dark:bg-[#0C0A18] dark:text-white"
               />
               <input
                 type="text"
                 value={location}
                 onChange={(e) => setLocation(e.target.value)}
                 placeholder="City / Village"
-                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm dark:border-white/10 dark:bg-[#081226] dark:text-white"
+                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm dark:border-white/10 dark:bg-[#0C0A18] dark:text-white"
               />
             </div>
             <button
               type="button"
               disabled={saving}
               onClick={handleSaveBasic}
-              className="rounded-xl bg-[#0A1936] px-3.5 py-2 text-xs font-semibold text-white hover:brightness-110 dark:bg-orange-500"
+              className="rounded-xl bg-gradient-to-r from-violet-600 to-cyan-600 px-3.5 py-2 text-xs font-semibold text-white shadow-xs hover:brightness-110"
             >
               {saving ? "Saving..." : "Save Name & Location"}
             </button>
@@ -117,7 +117,7 @@ export function SettingsDrawer({
                   onClick={() => onUpdateProfile({ category: cat })}
                   className={`rounded-xl border px-3 py-2 text-left text-xs font-semibold transition ${
                     user.category === cat
-                      ? "border-orange-500 bg-orange-50 text-orange-700 dark:bg-orange-500/15 dark:text-orange-300"
+                      ? "border-violet-500 bg-violet-50 text-violet-700 dark:border-cyan-400/60 dark:bg-violet-500/15 dark:text-cyan-300"
                       : "border-slate-200 text-slate-700 dark:border-white/10 dark:text-slate-300"
                   }`}
                 >
@@ -137,7 +137,7 @@ export function SettingsDrawer({
               onChange={(e) =>
                 onUpdateProfile({ preferredLanguage: e.target.value as LanguageCode })
               }
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm dark:border-white/10 dark:bg-[#081226] dark:text-white"
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm dark:border-white/10 dark:bg-[#0C0A18] dark:text-white"
             >
               {SUPPORTED_LANGUAGES.map((l) => (
                 <option key={l.code} value={l.code}>
@@ -172,14 +172,14 @@ export function SettingsDrawer({
             <div className="space-y-2 pt-1">
               <label className="flex items-center justify-between rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm dark:border-white/10">
                 <span className="flex items-center gap-2 font-medium">
-                  <Volume2 className="h-4 w-4 text-orange-500" />
+                  <Volume2 className="h-4 w-4 text-violet-500 dark:text-cyan-400" />
                   Auto-speak AI replies
                 </span>
                 <input
                   type="checkbox"
                   checked={user.autoSpeak}
                   onChange={(e) => onUpdateProfile({ autoSpeak: e.target.checked })}
-                  className="h-4 w-4 accent-orange-500"
+                  className="h-4 w-4 accent-violet-600"
                 />
               </label>
 
@@ -204,7 +204,7 @@ export function SettingsDrawer({
                   type="checkbox"
                   checked={user.largeText}
                   onChange={(e) => onUpdateProfile({ largeText: e.target.checked })}
-                  className="h-4 w-4 accent-orange-500"
+                  className="h-4 w-4 accent-violet-600"
                 />
               </label>
             </div>
@@ -216,7 +216,7 @@ export function SettingsDrawer({
               <Cpu className="h-3.5 w-3.5" />
               System Providers & Privacy
             </div>
-            <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3.5 text-xs space-y-2 dark:border-white/10 dark:bg-[#081226]">
+            <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3.5 text-xs space-y-2 dark:border-white/10 dark:bg-[#0C0A18]">
               <div className="flex items-center justify-between">
                 <span>Microphone Permission</span>
                 <span
@@ -308,14 +308,14 @@ export function SettingsDrawer({
           </div>
 
           {/* Developer Credit */}
-          <div className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-3 dark:border-white/10 dark:bg-[#081226]">
+          <div className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-3 dark:border-violet-500/20 dark:bg-[#0C0A18]">
             <img
               src="/mohit-sadhu.jpg"
               alt="Mohit Sadhu"
-              className="h-11 w-11 shrink-0 rounded-full object-cover object-top ring-2 ring-orange-500/70"
+              className="h-11 w-11 shrink-0 rounded-full object-cover object-top ring-2 ring-cyan-400/80"
             />
             <div>
-              <div className="text-[10px] font-bold uppercase tracking-wider text-orange-600 dark:text-orange-400">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-violet-600 dark:text-cyan-400">
                 Developed by
               </div>
               <div className="text-sm font-bold text-slate-900 dark:text-white">

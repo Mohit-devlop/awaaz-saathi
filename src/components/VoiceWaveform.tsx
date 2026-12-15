@@ -29,15 +29,15 @@ export function VoiceWaveform({
 
         const barColor = isListening
           ? i % 3 === 0
-            ? "bg-orange-500"
+            ? "bg-violet-400"
             : i % 3 === 1
-            ? "bg-emerald-500"
-            : "bg-sky-400"
+            ? "bg-fuchsia-400"
+            : "bg-cyan-400"
           : isSpeaking
-          ? "bg-emerald-500"
+          ? "bg-cyan-400"
           : isProcessing
-          ? "bg-orange-400 animate-pulse"
-          : "bg-slate-300 dark:bg-slate-600";
+          ? "bg-violet-400 animate-pulse"
+          : "bg-slate-400/50 dark:bg-slate-600";
 
         return (
           <span

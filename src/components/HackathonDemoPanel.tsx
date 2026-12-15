@@ -88,11 +88,11 @@ export function HackathonDemoPanel({
               key={sc.id}
               className={`rounded-3xl border p-5 transition ${
                 isSelected
-                  ? "border-orange-500 bg-white shadow-md ring-2 ring-orange-500/20 dark:bg-[#0D1B36]"
-                  : "border-slate-200 bg-white shadow-sm dark:border-white/10 dark:bg-[#0D1B36]"
+                  ? "border-violet-500 bg-white shadow-md ring-2 ring-violet-500/20 dark:border-cyan-400/60 dark:bg-[#12101E]"
+                  : "border-slate-200 bg-white shadow-sm dark:border-white/10 dark:bg-[#12101E]"
               }`}
             >
-              <span className="inline-block rounded-full bg-orange-500/15 px-2.5 py-0.5 text-[10px] font-bold text-orange-700 dark:text-orange-300">
+              <span className="inline-block rounded-full bg-violet-500/15 px-2.5 py-0.5 text-[10px] font-bold text-violet-700 dark:text-cyan-300">
                 {sc.badge}
               </span>
               <h3 className="mt-2 text-base font-bold text-slate-900 dark:text-white">
@@ -101,15 +101,15 @@ export function HackathonDemoPanel({
               <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
                 Language: {sc.languageLabel}
               </p>
-              <div className="mt-3 rounded-2xl bg-slate-50 p-3 text-xs font-medium text-slate-800 dark:bg-[#081226] dark:text-slate-200">
+              <div className="mt-3 rounded-2xl bg-slate-50 p-3 text-xs font-medium text-slate-800 dark:bg-[#0C0A18] dark:text-slate-200">
                 &ldquo;{sc.userTranscript}&rdquo;
               </div>
               <button
                 type="button"
                 onClick={() => runScenario(sc)}
-                className="mt-4 inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#0A1936] to-[#183873] px-4 py-2.5 text-xs font-semibold text-white shadow-sm hover:brightness-110"
+                className="mt-4 inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-violet-600 to-cyan-600 px-4 py-2.5 text-xs font-semibold text-white shadow-sm hover:brightness-110"
               >
-                <Play className="h-3.5 w-3.5 text-orange-400" />
+                <Play className="h-3.5 w-3.5 text-cyan-200" />
                 Run Voice Journey Demo
               </button>
             </div>
@@ -118,7 +118,7 @@ export function HackathonDemoPanel({
       </div>
 
       {activeScenario && (
-        <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm dark:border-white/10 dark:bg-[#0D1B36]">
+        <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm dark:border-white/10 dark:bg-[#12101E]">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4 dark:border-white/10">
             <div>
               <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-300">
@@ -165,9 +165,9 @@ export function HackathonDemoPanel({
           </div>
 
           <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-2">
-            <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 dark:border-white/10 dark:bg-[#081226]">
+            <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 dark:border-white/10 dark:bg-[#0C0A18]">
               <div className="flex items-center gap-1.5 text-xs font-bold text-slate-500 dark:text-slate-400">
-                <Languages className="h-4 w-4 text-orange-500" />
+                <Languages className="h-4 w-4 text-violet-500 dark:text-cyan-400" />
                 User Speech Transcript & Detection
               </div>
               <p className="mt-2 text-sm font-semibold text-slate-900 dark:text-white">
@@ -177,7 +177,7 @@ export function HackathonDemoPanel({
                 {activeScenario.detectedLanguages.map((l) => (
                   <span
                     key={l}
-                    className="rounded-full bg-orange-500/15 px-2 py-0.5 text-[10px] font-bold text-orange-700 dark:text-orange-300"
+                    className="rounded-full bg-violet-500/15 px-2 py-0.5 text-[10px] font-bold text-violet-700 dark:text-cyan-300"
                   >
                     Detected: {l}
                   </span>

@@ -14,8 +14,8 @@ export const viewport: Viewport = {
   maximumScale: 5,
   viewportFit: "cover",
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#F5F7FB" },
-    { media: "(prefers-color-scheme: dark)", color: "#060E1F" },
+    { media: "(prefers-color-scheme: light)", color: "#F8F7FF" },
+    { media: "(prefers-color-scheme: dark)", color: "#08070F" },
   ],
 };
 
@@ -46,7 +46,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" className={plusJakarta.variable} suppressHydrationWarning>
-      <body className="min-h-screen antialiased selection:bg-orange-500/20 selection:text-orange-600 dark:selection:text-orange-300">
+      <body className="min-h-screen antialiased selection:bg-violet-500/20 selection:text-violet-700 dark:selection:text-cyan-300">
         {children}
       </body>
     </html>

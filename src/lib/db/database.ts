@@ -427,7 +427,6 @@ async function pgQuery<T extends Record<string, unknown>>(
 ): Promise<T[]> {
   const pool = await getPgPool();
   try {
-    await ensurePgSchema(pool);
     const result = await pool.query<T>(sql, params);
     return result.rows;
   } catch (err) {

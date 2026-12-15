@@ -92,6 +92,41 @@ function inferSpeechLang(content: string, detectedLanguage?: string): string {
   return "hi-IN";
 }
 
+const CACHE_KEYS = {
+  user: "awaaz_cached_user",
+  convs: "awaaz_cached_convs",
+  tx: "awaaz_cached_tx",
+  rem: "awaaz_cached_rem",
+};
+
+function readJsonCache<T>(key: string): T | null {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeJsonCache(key: string, value: unknown): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // ignore quota errors
+  }
+}
+
+function clearUserCaches(): void {
+  try {
+    localStorage.removeItem(CACHE_KEYS.user);
+    localStorage.removeItem(CACHE_KEYS.convs);
+    localStorage.removeItem(CACHE_KEYS.tx);
+    localStorage.removeItem(CACHE_KEYS.rem);
+  } catch {
+    // ignore
+  }
+}
+
 export function AwaazSaathiApp({
   initialUser,
   initialHealth,
@@ -100,6 +135,7 @@ export function AwaazSaathiApp({
   initialHealth: ProviderHealth;
 }) {
   const [user, setUser] = useState<UserProfile | null>(initialUser);
+  const [sessionHydrated, setSessionHydrated] = useState(Boolean(initialUser));
   const [health, setHealth] = useState<ProviderHealth>(initialHealth);
   const [activeModule, setActiveModule] = useState<ModuleId>("assistant");
   const [darkMode, setDarkMode] = useState(false);
@@ -127,7 +163,15 @@ export function AwaazSaathiApp({
     model?: string;
     message?: string;
     errorCode?: string | null;
-  }>({ checked: false, verified: false });
+  }>(() =>
+    initialHealth.llm.configured
+      ? {
+          checked: true,
+          verified: true,
+          model: initialHealth.llm.model ?? undefined,
+        }
+      : { checked: false, verified: false }
+  );
   const aiVerifyCheckedRef = useRef(false);
   const [backupModelNotice, setBackupModelNotice] = useState<string | null>(null);
   const [deferredInstallPrompt, setDeferredInstallPrompt] =
@@ -138,7 +182,7 @@ export function AwaazSaathiApp({
 
   const chatEndRef = useRef<HTMLDivElement | null>(null);
 
-  // Theme, online status, PWA service worker, and Chrome Install App prompt
+  // Instant local cache hydration + background session sync + theme + PWA setup
   useEffect(() => {
     const saved = localStorage.getItem("awaaz_theme");
     const prefersDark =
@@ -146,6 +190,34 @@ export function AwaazSaathiApp({
       (!saved && window.matchMedia("(prefers-color-scheme: dark)").matches);
     setDarkMode(prefersDark);
     document.documentElement.classList.toggle("dark", prefersDark);
+
+    const cachedUser = readJsonCache<UserProfile>(CACHE_KEYS.user);
+    if (cachedUser?.id) {
+      setUser(cachedUser);
+      const cachedConvs = readJsonCache<ConversationSummary[]>(CACHE_KEYS.convs);
+      const cachedTx = readJsonCache<BusinessTransaction[]>(CACHE_KEYS.tx);
+      const cachedRem = readJsonCache<ReminderItem[]>(CACHE_KEYS.rem);
+      if (cachedConvs) setConversations(cachedConvs);
+      if (cachedTx) setTransactions(cachedTx);
+      if (cachedRem) setReminders(cachedRem);
+    }
+    setSessionHydrated(true);
+
+    // Sync real httpOnly cookie session in background without blocking initial paint
+    let active = true;
+    fetch("/api/auth/me")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { user?: UserProfile | null } | null) => {
+        if (!active || !data) return;
+        if (data.user) {
+          setUser(data.user);
+          writeJsonCache(CACHE_KEYS.user, data.user);
+        } else {
+          setUser(null);
+          clearUserCaches();
+        }
+      })
+      .catch(() => undefined);
 
     const onOnline = () => setIsOnline(true);
     const onOffline = () => setIsOnline(false);
@@ -175,6 +247,7 @@ export function AwaazSaathiApp({
     window.addEventListener("appinstalled", onAppInstalled);
 
     return () => {
+      active = false;
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
       window.removeEventListener("beforeinstallprompt", onBeforeInstall);
@@ -202,8 +275,10 @@ export function AwaazSaathiApp({
     localStorage.setItem("awaaz_theme", next ? "dark" : "light");
   };
 
+  const userId = user?.id ?? null;
+
   const refreshData = useCallback(async () => {
-    if (!user) return;
+    if (!userId) return;
     try {
       const [convRes, txRes, remRes, healthRes] = await Promise.all([
         fetch("/api/conversations"),
@@ -215,50 +290,30 @@ export function AwaazSaathiApp({
         const cData = (await convRes.json()) as {
           conversations?: ConversationSummary[];
         };
-        setConversations(cData.conversations ?? []);
+        const nextConvs = cData.conversations ?? [];
+        setConversations(nextConvs);
+        writeJsonCache(CACHE_KEYS.convs, nextConvs);
       }
       if (txRes.ok) {
         const tData = (await txRes.json()) as {
           transactions?: BusinessTransaction[];
         };
-        setTransactions(tData.transactions ?? []);
+        const nextTx = tData.transactions ?? [];
+        setTransactions(nextTx);
+        writeJsonCache(CACHE_KEYS.tx, nextTx);
       }
       if (remRes.ok) {
         const rData = (await remRes.json()) as { reminders?: ReminderItem[] };
-        setReminders(rData.reminders ?? []);
+        const nextRem = rData.reminders ?? [];
+        setReminders(nextRem);
+        writeJsonCache(CACHE_KEYS.rem, nextRem);
       }
       if (healthRes.ok) {
         const hData = (await healthRes.json()) as ProviderHealth;
         setHealth(hData);
         if (!aiVerifyCheckedRef.current) {
           aiVerifyCheckedRef.current = true;
-          if (hData.llm.configured && hData.llm.provider === "gemini") {
-            try {
-              const vRes = await fetch("/api/ai/gemini?verify=true");
-              const vText = await vRes.text();
-              const vData = (vText ? JSON.parse(vText) : {}) as {
-                verified?: boolean;
-                activeModel?: string;
-                model?: string;
-                message?: string;
-                errorCode?: string | null;
-              };
-              setAiVerify({
-                checked: true,
-                verified: Boolean(vData.verified),
-                model: vData.activeModel || vData.model,
-                message: vData.message,
-                errorCode: vData.errorCode ?? null,
-              });
-            } catch {
-              setAiVerify({
-                checked: true,
-                verified: false,
-                errorCode: "NETWORK_ERROR",
-                message: "Could not verify Gemini connectivity right now.",
-              });
-            }
-          } else if (hData.llm.configured) {
+          if (hData.llm.configured) {
             setAiVerify({
               checked: true,
               verified: true,
@@ -272,13 +327,13 @@ export function AwaazSaathiApp({
     } catch {
       // Offline or transient error handled gracefully
     }
-  }, [user]);
+  }, [userId]);
 
   useEffect(() => {
-    if (user) {
+    if (userId) {
       refreshData();
     }
-  }, [user, refreshData]);
+  }, [userId, refreshData]);
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -395,6 +450,17 @@ export function AwaazSaathiApp({
 
         if (data.error && data.errorCode && data.errorCode !== "MISSING_KEY") {
           setVoiceError(data.error);
+          if (
+            data.errorCode === "INVALID_KEY" ||
+            data.errorCode === "PERMISSION_DENIED"
+          ) {
+            setAiVerify({
+              checked: true,
+              verified: false,
+              errorCode: data.errorCode,
+              message: data.error,
+            });
+          }
         }
 
         if (data.conversationId) {
@@ -451,6 +517,7 @@ export function AwaazSaathiApp({
     if (res.ok) {
       const data = (await res.json()) as { user: UserProfile };
       setUser(data.user);
+      writeJsonCache(CACHE_KEYS.user, data.user);
     }
   };
 
@@ -459,10 +526,12 @@ export function AwaazSaathiApp({
     setMessages([]);
     setActiveConversationId(null);
     setConversations([]);
+    writeJsonCache(CACHE_KEYS.convs, []);
   };
 
   const handleLogout = async () => {
     voice.stopSpeaking();
+    clearUserCaches();
     await fetch("/api/auth/logout", { method: "POST" }).catch(() => undefined);
     setUser(null);
     setMessages([]);
@@ -474,7 +543,11 @@ export function AwaazSaathiApp({
     setBackupModelNotice(null);
     setActiveConversationId(null);
     aiVerifyCheckedRef.current = false;
-    setAiVerify({ checked: false, verified: false });
+    setAiVerify(
+      health.llm.configured
+        ? { checked: true, verified: true, model: health.llm.model ?? undefined }
+        : { checked: false, verified: false }
+    );
     setSettingsOpen(false);
   };
 
@@ -488,10 +561,11 @@ export function AwaazSaathiApp({
     <div
       className={`min-h-screen bg-[#F5F7FB] text-slate-900 dark:bg-[#060E1F] dark:text-slate-100 ${fontScaleClass}`}
     >
-      {!user && (
+      {sessionHydrated && !user && (
         <OnboardingAuthModal
           onAuthenticated={(u) => {
             setUser(u);
+            writeJsonCache(CACHE_KEYS.user, u);
           }}
         />
       )}

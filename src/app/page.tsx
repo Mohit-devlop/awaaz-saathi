@@ -2,17 +2,13 @@ import { AwaazSaathiApp } from "@/components/AwaazSaathiApp";
 import { getActiveLLMConfig } from "@/lib/ai/llm-provider";
 import { getServerSTTStatus } from "@/lib/ai/stt-provider";
 import { getServerTTSStatus } from "@/lib/ai/tts-provider";
-import { getCurrentUser } from "@/lib/auth/session";
 import {
   getDatabaseProviderName,
   isDatabaseConfiguredForRuntime,
 } from "@/lib/db/database";
 import { ProviderHealth } from "@/types";
 
-export const dynamic = "force-dynamic";
-
-export default async function HomePage() {
-  const user = await getCurrentUser();
+export default function HomePage() {
   const llm = getActiveLLMConfig();
   const stt = getServerSTTStatus();
   const tts = getServerTTSStatus();
@@ -43,5 +39,5 @@ export default async function HomePage() {
     },
   };
 
-  return <AwaazSaathiApp initialUser={user} initialHealth={initialHealth} />;
+  return <AwaazSaathiApp initialUser={null} initialHealth={initialHealth} />;
 }

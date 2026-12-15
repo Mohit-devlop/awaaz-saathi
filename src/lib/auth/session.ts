@@ -7,7 +7,12 @@ import { UserProfile } from "@/types";
 export { hashPassword, verifyPassword } from "@/lib/auth/password";
 
 const SESSION_COOKIE = "awaaz_saathi_session";
-const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 30; // 30 days
+const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 30; // 30 days persistent login like ChatGPT
+
+export const AUTH_NO_STORE_HEADERS = {
+  "Cache-Control": "no-store, no-cache, must-revalidate, private",
+  Pragma: "no-cache",
+} as const;
 
 let cachedSecret: string | null = null;
 
@@ -49,20 +54,36 @@ function getAuthSecret(): string {
         "[Auth] AUTH_SECRET environment variable is not set; configure a 32+ character AUTH_SECRET in Vercel."
       );
     }
-    cachedSecret = "awaaz-saathi-local-fallback-secret-key";
+    // Derive a non-literal server-scoped key when running in read-only serverless fs without AUTH_SECRET
+    const serverMaterial =
+      process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ||
+      process.env.DATABASE_URL?.trim();
+    if (serverMaterial) {
+      cachedSecret = crypto
+        .createHmac("sha256", "awaaz-saathi-session-v2")
+        .update(serverMaterial)
+        .digest("hex");
+      return cachedSecret;
+    }
+    cachedSecret = crypto.randomBytes(32).toString("hex");
     return cachedSecret;
   }
 }
 
 interface SessionPayload {
   uid: string;
+  iat?: number;
   exp: number;
+  jti?: string;
 }
 
 export function signSessionToken(userId: string): string {
+  const now = Math.floor(Date.now() / 1000);
   const payload: SessionPayload = {
     uid: userId,
-    exp: Math.floor(Date.now() / 1000) + SESSION_MAX_AGE_SECONDS,
+    iat: now,
+    exp: now + SESSION_MAX_AGE_SECONDS,
+    jti: crypto.randomBytes(16).toString("hex"),
   };
   const encoded = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
   const sig = crypto
@@ -91,8 +112,12 @@ export function verifySessionToken(token: string): SessionPayload | null {
 
   try {
     const parsed = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8")) as SessionPayload;
-    if (!parsed.uid || typeof parsed.exp !== "number") return null;
-    if (parsed.exp < Math.floor(Date.now() / 1000)) return null;
+    const now = Math.floor(Date.now() / 1000);
+    if (typeof parsed.uid !== "string" || !parsed.uid || typeof parsed.exp !== "number") {
+      return null;
+    }
+    if (parsed.exp < now) return null;
+    if (typeof parsed.iat === "number" && parsed.iat > now + 60) return null;
     return parsed;
   } catch {
     return null;

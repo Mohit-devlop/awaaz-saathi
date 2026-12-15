@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import { detectLanguage, isSpeechUnclear } from "../ai/language-detector.ts";
 import {
   BUSY_FALLBACK_MESSAGE,
@@ -11,6 +12,13 @@ import {
   redactSecrets,
 } from "../ai/gemini-client.ts";
 import { hashPassword, verifyPassword } from "../auth/password.ts";
+import { validatePasswordStrength } from "../auth/password-policy.ts";
+import {
+  checkLoginRateLimit,
+  clearLoginFailures,
+  recordFailedLoginAttempt,
+  resetRateLimiterForTests,
+} from "../auth/rate-limit.ts";
 import { normalizePendingAction } from "../ai/pending-action.ts";
 import { formatCurrentIstContext } from "../ai/date-context.ts";
 import {
@@ -384,4 +392,58 @@ test("formatCurrentIstContext returns accurate IST weekday in English, Hindi, an
   assert.ok(formatted.includes("3 December 2026"));
   assert.ok(formatted.includes("ગુરુવાર"));
   assert.ok(formatted.includes("गुरुवार"));
+});
+
+test("hashPassword uses versioned scrypt format and verifies legacy hashes safely", () => {
+  const v2Hash = hashPassword("StrongPass@2026");
+  assert.ok(v2Hash.startsWith("scrypt$32768$8$1$"));
+  assert.equal(verifyPassword("StrongPass@2026", v2Hash), true);
+  assert.equal(verifyPassword("WrongPass@2026", v2Hash), false);
+  assert.equal(verifyPassword("x".repeat(200), v2Hash), false);
+
+  // Backwards compatibility with legacy salt:hex format
+  const legacySalt = "0123456789abcdef0123456789abcdef";
+  const legacyDerived = crypto.scryptSync("Legacy@123", legacySalt, 64).toString("hex");
+  assert.equal(verifyPassword("Legacy@123", `${legacySalt}:${legacyDerived}`), true);
+  assert.equal(verifyPassword("Wrong@123", `${legacySalt}:${legacyDerived}`), false);
+});
+
+test("validatePasswordStrength enforces strong rules and rejects common or personal passwords", () => {
+  assert.equal(validatePasswordStrength("123456").valid, false);
+  assert.equal(validatePasswordStrength("password123").valid, false);
+  assert.equal(validatePasswordStrength("lowercase1").valid, false);
+  assert.equal(validatePasswordStrength("NoDigitsHere").valid, false);
+  assert.equal(
+    validatePasswordStrength("Mohit@2026", { name: "Mohit Sadhu", email: "mohit@example.com" }).valid,
+    false
+  );
+  const strong = validatePasswordStrength("Awaaz#2026X", {
+    name: "Mohit Sadhu",
+    email: "mohit@example.com",
+  });
+  assert.equal(strong.valid, true);
+  assert.ok(strong.score >= 3);
+});
+
+test("login rate limiter locks out after 5 failed attempts and clears on success", () => {
+  resetRateLimiterForTests();
+  const ip = "203.0.113.10";
+  const email = "farmer@example.com";
+  const t0 = 1_700_000_000_000;
+
+  assert.equal(checkLoginRateLimit(ip, email, t0).allowed, true);
+  for (let i = 0; i < 4; i++) {
+    const res = recordFailedLoginAttempt(ip, email, t0 + i * 1000);
+    assert.equal(res.allowed, true);
+  }
+  const fifth = recordFailedLoginAttempt(ip, email, t0 + 5000);
+  assert.equal(fifth.allowed, false);
+  assert.ok(fifth.retryAfterSeconds > 0);
+
+  const blocked = checkLoginRateLimit(ip, email, t0 + 6000);
+  assert.equal(blocked.allowed, false);
+  assert.ok(blocked.retryAfterSeconds > 0);
+
+  clearLoginFailures(ip, email);
+  assert.equal(checkLoginRateLimit(ip, email, t0 + 7000).allowed, true);
 });

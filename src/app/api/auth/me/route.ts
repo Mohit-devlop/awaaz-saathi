@@ -1,20 +1,23 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getCurrentUser } from "@/lib/auth/session";
+import { AUTH_NO_STORE_HEADERS, getCurrentUser } from "@/lib/auth/session";
 import { DatabaseServiceError, dbRepo } from "@/lib/db/database";
 import { LanguageCode, NoiseEnvironment, UserCategory } from "@/types";
 
 export async function GET() {
   const user = await getCurrentUser();
   if (!user) {
-    return NextResponse.json({ user: null });
+    return NextResponse.json({ user: null }, { headers: AUTH_NO_STORE_HEADERS });
   }
-  return NextResponse.json({ user });
+  return NextResponse.json({ user }, { headers: AUTH_NO_STORE_HEADERS });
 }
 
 export async function PATCH(req: NextRequest) {
   const user = await getCurrentUser();
   if (!user) {
-    return NextResponse.json({ error: "Not authenticated." }, { status: 401 });
+    return NextResponse.json(
+      { error: "Not authenticated." },
+      { status: 401, headers: AUTH_NO_STORE_HEADERS }
+    );
   }
 
   try {
@@ -30,17 +33,17 @@ export async function PATCH(req: NextRequest) {
     }>;
 
     const updated = await dbRepo.updateUserProfile(user.id, body);
-    return NextResponse.json({ user: updated });
+    return NextResponse.json({ user: updated }, { headers: AUTH_NO_STORE_HEADERS });
   } catch (err) {
     if (err instanceof DatabaseServiceError) {
       return NextResponse.json(
         { error: err.userMessage, errorCode: err.code },
-        { status: err.statusCode }
+        { status: err.statusCode, headers: AUTH_NO_STORE_HEADERS }
       );
     }
     return NextResponse.json(
       { error: "Could not update profile." },
-      { status: 500 }
+      { status: 500, headers: AUTH_NO_STORE_HEADERS }
     );
   }
 }

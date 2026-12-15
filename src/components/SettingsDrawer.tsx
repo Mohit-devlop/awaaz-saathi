@@ -2,21 +2,16 @@
 
 import { useEffect, useState } from "react";
 import {
-  CheckCircle2,
-  Cpu,
   LogOut,
   Mic,
-  Shield,
   Trash2,
   Volume2,
   X,
 } from "lucide-react";
 import { CATEGORY_PROFILES, SUPPORTED_LANGUAGES } from "@/lib/constants/languages";
-import { MicPermissionState } from "@/lib/voice/useVoiceEngine";
 import {
   LanguageCode,
   NoiseEnvironment,
-  ProviderHealth,
   UserCategory,
   UserProfile,
 } from "@/types";
@@ -25,8 +20,6 @@ export function SettingsDrawer({
   open,
   onClose,
   user,
-  health,
-  micPermission,
   onUpdateProfile,
   onClearHistory,
   onLogout,
@@ -34,8 +27,6 @@ export function SettingsDrawer({
   open: boolean;
   onClose: () => void;
   user: UserProfile;
-  health: ProviderHealth | null;
-  micPermission: MicPermissionState;
   onUpdateProfile: (updates: Partial<UserProfile>) => Promise<void>;
   onClearHistory: () => Promise<void>;
   onLogout: () => Promise<void>;
@@ -66,7 +57,11 @@ export function SettingsDrawer({
               Profile & Voice Settings
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              {user.isGuest ? "Guest Session" : user.email}
+              {user.isGuest
+                ? "Guest Session (ChatGPT-style instant mode)"
+                : user.username
+                ? `@${user.username}${user.email ? ` • ${user.email}` : ""}`
+                : user.email}
             </p>
           </div>
           <button
@@ -207,83 +202,6 @@ export function SettingsDrawer({
                   className="h-4 w-4 accent-violet-600"
                 />
               </label>
-            </div>
-          </div>
-
-          {/* Privacy & Live Provider Health */}
-          <div className="space-y-2.5 border-t border-slate-200 pt-4 dark:border-white/10">
-            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              <Cpu className="h-3.5 w-3.5" />
-              System Providers & Privacy
-            </div>
-            <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3.5 text-xs space-y-2 dark:border-white/10 dark:bg-[#0C0A18]">
-              <div className="flex items-center justify-between">
-                <span>Microphone Permission</span>
-                <span
-                  className={`font-semibold ${
-                    micPermission === "granted"
-                      ? "text-emerald-600 dark:text-emerald-400"
-                      : micPermission === "denied"
-                      ? "text-red-600"
-                      : "text-amber-600"
-                  }`}
-                >
-                  {micPermission}
-                </span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span>Database</span>
-                <span
-                  className={`font-semibold ${
-                    health?.database.ready
-                      ? "text-emerald-600 dark:text-emerald-400"
-                      : "text-amber-600 dark:text-amber-400"
-                  }`}
-                >
-                  {health?.database.provider ?? "sqlite"} (
-                  {health?.database.ready
-                    ? "connected"
-                    : "needs DATABASE_URL or Supabase setup on Vercel"})
-                </span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span>Live Weather (Open-Meteo)</span>
-                <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-                  Active (No Key Needed)
-                </span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span>Conversational LLM</span>
-                {health?.llm.configured ? (
-                  <span className="inline-flex items-center gap-1 font-semibold text-emerald-600 dark:text-emerald-400">
-                    <CheckCircle2 className="h-3.5 w-3.5" />
-                    {health.llm.provider} ({health.llm.model})
-                  </span>
-                ) : (
-                  <span className="font-semibold text-amber-600 dark:text-amber-400">
-                    Not configured (.env.local)
-                  </span>
-                )}
-              </div>
-              <div className="flex items-center justify-between">
-                <span>Live Mandi (data.gov.in)</span>
-                <span
-                  className={`font-semibold ${
-                    health?.mandi.configured
-                      ? "text-emerald-600 dark:text-emerald-400"
-                      : "text-amber-600 dark:text-amber-400"
-                  }`}
-                >
-                  {health?.mandi.configured ? "Configured" : "Not configured"}
-                </span>
-              </div>
-            </div>
-
-            <div className="flex items-start gap-2 rounded-xl bg-slate-100 p-3 text-[11px] text-slate-600 dark:bg-white/5 dark:text-slate-300">
-              <Shield className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
-              <span>
-                API keys stay strictly on the server. Audio is never recorded in the background without clicking the microphone.
-              </span>
             </div>
           </div>
 

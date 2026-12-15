@@ -27,6 +27,7 @@ const POSTGRES_SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS users (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   name TEXT NOT NULL,
+  username TEXT UNIQUE,
   email TEXT UNIQUE,
   phone TEXT,
   password_hash TEXT,
@@ -40,6 +41,9 @@ CREATE TABLE IF NOT EXISTS users (
   noise_environment TEXT NOT NULL DEFAULT 'quiet',
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE users ADD COLUMN IF NOT EXISTS username TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username_lower ON users (LOWER(username));
 
 CREATE TABLE IF NOT EXISTS conversations (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -261,6 +265,7 @@ function mapUserRow(row: Record<string, unknown>): UserProfile {
   return {
     id: String(row.id),
     name: String(row.name),
+    username: row.username ? String(row.username) : null,
     email: row.email ? String(row.email) : null,
     phone: row.phone ? String(row.phone) : null,
     isGuest: Boolean(row.is_guest),
@@ -431,7 +436,7 @@ async function pgQuery<T extends Record<string, unknown>>(
     return result.rows;
   } catch (err) {
     const code = (err as { code?: string })?.code;
-    if (code === "42P01") {
+    if (code === "42P01" || code === "42703") {
       globalForPg.__awaazPgSchemaReady = undefined;
       try {
         await ensurePgSchema(pool);
@@ -576,6 +581,7 @@ async function getSqliteDb(): Promise<SqliteDatabaseSync> {
       CREATE TABLE IF NOT EXISTS users (
         id TEXT PRIMARY KEY,
         name TEXT NOT NULL,
+        username TEXT UNIQUE,
         email TEXT UNIQUE,
         phone TEXT,
         password_hash TEXT,
@@ -641,6 +647,12 @@ async function getSqliteDb(): Promise<SqliteDatabaseSync> {
         FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
       );
     `);
+    try {
+      db.exec("ALTER TABLE users ADD COLUMN username TEXT;");
+    } catch {
+      // Column already exists
+    }
+    db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username_lower ON users (LOWER(username));");
 
     dbInstance = db;
     return db;
@@ -695,6 +707,7 @@ export async function verifyDatabaseConnectivity(): Promise<{
 export const dbRepo = {
   async createUser(input: {
     name: string;
+    username?: string | null;
     email?: string | null;
     phone?: string | null;
     passwordHash?: string | null;
@@ -707,6 +720,7 @@ export const dbRepo = {
     const now = new Date().toISOString();
     const category = input.category ?? "citizen";
     const largeText = category === "senior";
+    const normalizedUsername = input.username ? input.username.trim().toLowerCase() : null;
     const normalizedEmail = input.email ? input.email.trim().toLowerCase() : null;
     const normalizedPhone = input.phone?.trim() ? input.phone.trim() : null;
     const normalizedLocation = input.location?.trim() || "Ahmedabad";
@@ -714,14 +728,15 @@ export const dbRepo = {
     if (isPostgresConfigured()) {
       const rows = await pgQuery<Record<string, unknown>>(
         `INSERT INTO users (
-          id, name, email, phone, password_hash, is_guest, category,
+          id, name, username, email, phone, password_hash, is_guest, category,
           preferred_language, location, large_text, auto_speak,
           continuous_listening, noise_environment, created_at
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, true, false, 'quiet', $11)
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, true, false, 'quiet', $12)
         RETURNING *`,
         [
           id,
           input.name.trim(),
+          normalizedUsername,
           normalizedEmail,
           normalizedPhone,
           input.passwordHash ?? null,
@@ -746,6 +761,7 @@ export const dbRepo = {
         body: {
           id,
           name: input.name.trim(),
+          ...(normalizedUsername ? { username: normalizedUsername } : {}),
           email: normalizedEmail,
           phone: normalizedPhone,
           password_hash: input.passwordHash ?? null,
@@ -774,13 +790,14 @@ export const dbRepo = {
     try {
       db.prepare(
         `INSERT INTO users (
-          id, name, email, phone, password_hash, is_guest, category,
+          id, name, username, email, phone, password_hash, is_guest, category,
           preferred_language, location, large_text, auto_speak,
           continuous_listening, noise_environment, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, 'quiet', ?)`
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, 'quiet', ?)`
       ).run(
         id,
         input.name.trim(),
+        normalizedUsername,
         normalizedEmail,
         normalizedPhone,
         input.passwordHash ?? null,
@@ -797,7 +814,7 @@ export const dbRepo = {
         throw new DatabaseServiceError(
           "DUPLICATE_EMAIL",
           409,
-          "An account with this email already exists. Please sign in."
+          "An account with this email or username already exists. Please sign in."
         );
       }
       throw err;
@@ -842,7 +859,7 @@ export const dbRepo = {
 
     if (isPostgresConfigured()) {
       const rows = await pgQuery<Record<string, unknown>>(
-        "SELECT * FROM users WHERE email = $1 LIMIT 1",
+        "SELECT * FROM users WHERE LOWER(email) = $1 LIMIT 1",
         [normalized]
       );
       const row = rows[0];
@@ -867,8 +884,58 @@ export const dbRepo = {
 
     const db = await getSqliteDb();
     const row = db
-      .prepare("SELECT * FROM users WHERE email = ?")
+      .prepare("SELECT * FROM users WHERE LOWER(email) = ?")
       .get(normalized) as Record<string, unknown> | undefined;
+    if (!row) return null;
+    return {
+      user: mapUserRow(row),
+      passwordHash: row.password_hash ? String(row.password_hash) : null,
+    };
+  },
+
+  async getUserAuthByIdentifier(
+    identifier: string
+  ): Promise<{ user: UserProfile; passwordHash: string | null } | null> {
+    const normalized = identifier.trim().toLowerCase().replace(/^@/, "");
+    if (!normalized) return null;
+
+    if (isPostgresConfigured()) {
+      const rows = await pgQuery<Record<string, unknown>>(
+        "SELECT * FROM users WHERE LOWER(username) = $1 OR LOWER(email) = $1 LIMIT 1",
+        [normalized]
+      );
+      const row = rows[0];
+      if (!row) return null;
+      return {
+        user: mapUserRow(row),
+        passwordHash: row.password_hash ? String(row.password_hash) : null,
+      };
+    }
+
+    if (isSupabaseConfigured()) {
+      const byUsername = normalized.includes("@")
+        ? []
+        : await supabaseRequest<Record<string, unknown>[]>(
+            `users?username=eq.${encodeURIComponent(normalized)}&limit=1`
+          );
+      const row =
+        byUsername[0] ||
+        (
+          await supabaseRequest<Record<string, unknown>[]>(
+            `users?email=eq.${encodeURIComponent(normalized)}&limit=1`
+          )
+        )[0];
+      if (!row) return null;
+      return {
+        user: mapUserRow(row),
+        passwordHash: row.password_hash ? String(row.password_hash) : null,
+      };
+    }
+
+    const db = await getSqliteDb();
+    const row = db
+      .prepare("SELECT * FROM users WHERE LOWER(username) = ? OR LOWER(email) = ? LIMIT 1")
+      .get(normalized, normalized) as Record<string, unknown> | undefined;
     if (!row) return null;
     return {
       user: mapUserRow(row),

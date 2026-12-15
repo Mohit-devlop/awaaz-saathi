@@ -11,6 +11,7 @@ import {
   Globe,
   History,
   Landmark,
+  LogIn,
   Menu,
   MessageSquarePlus,
   Mic,
@@ -24,6 +25,7 @@ import {
   Store,
   Sun,
   Trash2,
+  UserPlus,
   Volume2,
   VolumeX,
   WifiOff,
@@ -132,7 +134,9 @@ export function AwaazSaathiApp({
   initialHealth: ProviderHealth;
 }) {
   const [user, setUser] = useState<UserProfile | null>(initialUser);
-  const [sessionHydrated, setSessionHydrated] = useState(Boolean(initialUser));
+  const [authModalMode, setAuthModalMode] = useState<
+    "onboarding" | "login" | "register" | null
+  >(null);
   const [health, setHealth] = useState<ProviderHealth>(initialHealth);
   const [activeModule, setActiveModule] = useState<ModuleId>("assistant");
   const [darkMode, setDarkMode] = useState(false);
@@ -176,6 +180,31 @@ export function AwaazSaathiApp({
   const [isInstalledApp, setIsInstalledApp] = useState(false);
   const [showInstallGuide, setShowInstallGuide] = useState(false);
   const isSendingRef = useRef(false);
+  const guestBootstrapRef = useRef<Promise<UserProfile | null> | null>(null);
+
+  const ensureGuestSession = useCallback(async (): Promise<UserProfile | null> => {
+    if (guestBootstrapRef.current) return guestBootstrapRef.current;
+    const reqPromise = fetch("/api/auth/guest", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { user?: UserProfile } | null) => {
+        if (d?.user) {
+          setUser(d.user);
+          writeJsonCache(CACHE_KEYS.user, d.user);
+          return d.user;
+        }
+        return null;
+      })
+      .catch(() => null)
+      .finally(() => {
+        guestBootstrapRef.current = null;
+      });
+    guestBootstrapRef.current = reqPromise;
+    return reqPromise;
+  }, []);
 
   const chatEndRef = useRef<HTMLDivElement | null>(null);
 
@@ -198,9 +227,8 @@ export function AwaazSaathiApp({
       if (cachedTx) setTransactions(cachedTx);
       if (cachedRem) setReminders(cachedRem);
     }
-    setSessionHydrated(true);
 
-    // Sync real httpOnly cookie session in background without blocking initial paint
+    // Sync persistent cookie session in background; open directly like ChatGPT if no account yet
     let active = true;
     fetch("/api/auth/me")
       .then((r) => (r.ok ? r.json() : null))
@@ -210,8 +238,8 @@ export function AwaazSaathiApp({
           setUser(data.user);
           writeJsonCache(CACHE_KEYS.user, data.user);
         } else {
-          setUser(null);
           clearUserCaches();
+          ensureGuestSession();
         }
       })
       .catch(() => undefined);
@@ -250,7 +278,7 @@ export function AwaazSaathiApp({
       window.removeEventListener("beforeinstallprompt", onBeforeInstall);
       window.removeEventListener("appinstalled", onAppInstalled);
     };
-  }, []);
+  }, [ensureGuestSession]);
 
   const handleInstallApp = async () => {
     if (deferredInstallPrompt) {
@@ -383,9 +411,18 @@ export function AwaazSaathiApp({
       rawText: string,
       opts?: { isVoice?: boolean; confidence?: number }
     ) => {
-      if (!user || isSendingRef.current) return;
+      if (isSendingRef.current) return;
       const trimmed = rawText.trim();
       if (!trimmed && !opts?.isVoice) return;
+
+      let activeUser = user;
+      if (!activeUser) {
+        activeUser = await ensureGuestSession();
+        if (!activeUser) {
+          setVoiceError("Starting your session, please try again in a moment.");
+          return;
+        }
+      }
 
       isSendingRef.current = true;
       setVoiceError(null);
@@ -401,7 +438,7 @@ export function AwaazSaathiApp({
             message: trimmed,
             conversationId: activeConversationId ?? undefined,
             moduleContext: activeModule,
-            preferredLanguage: user.preferredLanguage,
+            preferredLanguage: activeUser.preferredLanguage,
             confidence: opts?.confidence,
             isVoiceInput: Boolean(opts?.isVoice),
           }),
@@ -475,13 +512,13 @@ export function AwaazSaathiApp({
         setTextInput("");
         await refreshData();
 
-        if (user.autoSpeak && data.assistantMessage) {
+        if (activeUser.autoSpeak && data.assistantMessage) {
           voice.speakText(
             data.assistantMessage.content,
             data.ttsBcp47 || "hi-IN",
             () => {
               if (
-                user.continuousListening &&
+                activeUser.continuousListening &&
                 !data.assistantMessage?.isUnclearSpeech
               ) {
                 setTimeout(() => {
@@ -500,12 +537,15 @@ export function AwaazSaathiApp({
         isSendingRef.current = false;
       }
     },
-    [activeConversationId, activeModule, health.llm.configured, health.llm.model, refreshData, user, voice]
+    [activeConversationId, activeModule, ensureGuestSession, health.llm.configured, health.llm.model, refreshData, user, voice]
   );
 
   sendMessageRef.current = sendMessage;
 
   const handleUpdateProfile = async (updates: Partial<UserProfile>) => {
+    if (!user) {
+      await ensureGuestSession();
+    }
     const res = await fetch("/api/auth/me", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -546,6 +586,7 @@ export function AwaazSaathiApp({
         : { checked: false, verified: false }
     );
     setSettingsOpen(false);
+    setAuthModalMode("login");
   };
 
   const categoryProfile = user
@@ -558,11 +599,19 @@ export function AwaazSaathiApp({
     <div
       className={`min-h-screen bg-transparent text-slate-900 dark:text-slate-100 ${fontScaleClass}`}
     >
-      {sessionHydrated && !user && (
+      {authModalMode && (
         <OnboardingAuthModal
+          initialMode={authModalMode}
+          onClose={() => {
+            setAuthModalMode(null);
+            if (!user) {
+              ensureGuestSession();
+            }
+          }}
           onAuthenticated={(u) => {
             setUser(u);
             writeJsonCache(CACHE_KEYS.user, u);
+            setAuthModalMode(null);
           }}
         />
       )}
@@ -572,8 +621,6 @@ export function AwaazSaathiApp({
           open={settingsOpen}
           onClose={() => setSettingsOpen(false)}
           user={user}
-          health={health}
-          micPermission={voice.permission}
           onUpdateProfile={handleUpdateProfile}
           onClearHistory={handleClearHistory}
           onLogout={handleLogout}
@@ -671,14 +718,45 @@ export function AwaazSaathiApp({
               {darkMode ? <Sun className="h-4 w-4 text-cyan-300" /> : <Moon className="h-4 w-4 text-violet-600" />}
             </button>
 
-            {/* Profile & Settings */}
+            {/* Sign In / Register (when guest) + Profile & Settings */}
+            {(!user || user.isGuest) && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setAuthModalMode("login")}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/15 dark:bg-[#12101E] dark:text-slate-100 dark:hover:bg-white/10"
+                >
+                  <LogIn className="h-3.5 w-3.5" />
+                  <span>Sign In</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAuthModalMode("register")}
+                  className="hidden sm:inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-violet-600 to-cyan-600 px-3 py-2 text-xs font-semibold text-white shadow-xs hover:brightness-110"
+                >
+                  <UserPlus className="h-3.5 w-3.5" />
+                  <span>Create Account</span>
+                </button>
+              </>
+            )}
+
             <button
               type="button"
-              onClick={() => setSettingsOpen(true)}
-              className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-violet-600 to-cyan-600 px-3 py-2 text-xs font-semibold text-white shadow-xs hover:brightness-110"
+              onClick={() => (user ? setSettingsOpen(true) : setAuthModalMode("onboarding"))}
+              className={`inline-flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold shadow-xs transition ${
+                user && !user.isGuest
+                  ? "bg-gradient-to-r from-violet-600 to-cyan-600 text-white hover:brightness-110"
+                  : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-white/10 dark:bg-[#12101E] dark:text-slate-200"
+              }`}
             >
               <Settings className="h-4 w-4" />
-              <span className="hidden sm:inline">{user?.name || "Settings"}</span>
+              <span className="hidden sm:inline">
+                {user && !user.isGuest
+                  ? user.username
+                    ? `@${user.username}`
+                    : user.name
+                  : "Settings"}
+              </span>
             </button>
           </div>
         </div>
@@ -820,13 +898,24 @@ export function AwaazSaathiApp({
               <p className="mt-1 text-[11px] text-slate-300">
                 Location: {user.location} • Noise: {user.noiseEnvironment}
               </p>
-              <button
-                type="button"
-                onClick={() => setSettingsOpen(true)}
-                className="mt-3 rounded-xl bg-white/10 px-3 py-1.5 text-[11px] font-semibold hover:bg-white/20"
-              >
-                Switch Category / Language
-              </button>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSettingsOpen(true)}
+                  className="rounded-xl bg-white/10 px-3 py-1.5 text-[11px] font-semibold hover:bg-white/20"
+                >
+                  Switch Category / Language
+                </button>
+                {user.isGuest && (
+                  <button
+                    type="button"
+                    onClick={() => setAuthModalMode("register")}
+                    className="rounded-xl bg-gradient-to-r from-violet-500 to-cyan-500 px-3 py-1.5 text-[11px] font-semibold text-white hover:brightness-110"
+                  >
+                    Create Account
+                  </button>
+                )}
+              </div>
             </div>
           )}
 

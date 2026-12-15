@@ -20,6 +20,7 @@ export type ModuleId = "assistant" | "farmer" | "business" | "yojana" | "daily";
 export interface UserProfile {
   id: string;
   name: string;
+  username?: string | null;
   email: string | null;
   phone: string | null;
   isGuest: boolean;
